@@ -120,5 +120,11 @@ jobs:
         shell: powershell
         run: .\scripts\Test-LoopbackHttp.ps1
 
+  installer:
+    name: Windows ARM64 installer
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [python, powershell7, powershell51]
+    uses: ./.github/workflows/installer.yml
+
   # Hosted runners do not establish signed-DSP provisioning or physical NPU use.
   # Hardware smoke results must be reported separately with their exact stack.

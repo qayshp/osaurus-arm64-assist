@@ -10,8 +10,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\OsaurusArm64Assist-0.1.6-win-arm64
 
 ## Build a draft release
 
-1. Update the version in `pyproject.toml` and `src/osaurus_arm64_assist/__init__.py`. Commit the change and wait for the source checks.
-2. Run [Build Windows ARM64 installer](https://github.com/qayshp/osaurus-arm64-assist/actions/workflows/installer.yml) from the intended release branch or tag. It builds on a Windows ARM64 runner, executes the launcher's payload check, and produces an installer and its SHA-256 checksum in the `osaurus-arm64-assist-windows-arm64` artifact.
+1. Update the version in `pyproject.toml` and `src/osaurus_arm64_assist/__init__.py` and push to `main`. When the Python and PowerShell checks pass, GitHub Actions builds and verifies the installer for that commit.
+2. Download the `osaurus-arm64-assist-windows-arm64` artifact from the matching run of **Source and evidence checks**. It contains the installer and SHA-256 checksum. To build a specific branch or tag on demand, run **Build Windows ARM64 installer**. [Automatic checks](https://github.com/qayshp/osaurus-arm64-assist/actions/workflows/checks.yml) · [Manual build](https://github.com/qayshp/osaurus-arm64-assist/actions/workflows/installer.yml)
 3. Verify the workflow run's commit and the downloaded checksum. Attach both files to a GitHub draft release targeting that exact commit. Use an alpha prerelease tag while the helper is experimental. Publish the draft after reviewing the release notes and assets.
 
 Maintainers can build the same package locally with the [.NET SDK pinned for packaging](../packaging/global.json). Use PowerShell 7.4 or newer from the checkout.
