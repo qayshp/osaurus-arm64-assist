@@ -35,6 +35,8 @@ The watcher starts the main companion server only for the verified app lifetime.
 
 Hover over **NPU Hybrid** in the Windows notification area. Look under the `^` arrow if Windows put it in overflow.
 
+An intact egg means the helper is waiting or starting, a hatchling means it is ready, and a warning triangle means it needs attention. The tooltip gives the more specific status, including whether a model is loaded.
+
 | Status | Meaning |
 |---|---|
 | Waiting for Osaurus | The watcher is running and will start the server when you open Osaurus |

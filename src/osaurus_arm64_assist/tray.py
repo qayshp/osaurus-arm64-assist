@@ -5,6 +5,8 @@ import os
 import threading
 import uuid
 
+from .tray_icons import ARTWORK, icon_resource
+
 
 UINT, BOOL, HANDLE = C.c_uint32, C.c_int32, C.c_void_p
 WPARAM, LPARAM = C.c_size_t, C.c_ssize_t
@@ -20,13 +22,13 @@ TPM_RIGHTBUTTON, TPM_RETURNCMD = 2, 0x100
 TOGGLE_EXPERIMENTS = 1
 DEFAULT_ICON_ID = uuid.UUID("16ac5eb7-a16c-4673-a8c3-d9cc09ff5aad")
 
-# Shared Windows stock icons require no packaged icon resources.
+# Stock Windows icons serve as a fallback if custom artwork fails to load.
 STATES = {
-    "waiting": ("Waiting for Osaurus", 32512),
-    "starting": ("Starting", 32512),
-    "ready": ("Ready", 32516),
-    "model_loaded": ("Ready — model loaded", 32516),
-    "error": ("Needs attention", 32515),
+    "waiting": ("Waiting for Osaurus", "egg", 32512),
+    "starting": ("Starting", "egg", 32512),
+    "ready": ("Ready", "hatchling", 32516),
+    "model_loaded": ("Ready — model loaded", "hatchling", 32516),
+    "error": ("Needs attention", "attention", 32515),
 }
 
 
@@ -78,6 +80,8 @@ class _WindowsApi:
             (user, "TranslateMessage", BOOL, [C.POINTER(_Message)]),
             (user, "DispatchMessageW", LPARAM, [C.POINTER(_Message)]),
             (user, "LoadIconW", HANDLE, [HANDLE, C.c_void_p]),
+            (user, "CreateIconFromResourceEx", HANDLE, [C.c_void_p, UINT, BOOL, UINT, C.c_int, C.c_int, UINT]),
+            (user, "DestroyIcon", BOOL, [HANDLE]),
             (user, "GetCursorPos", BOOL, [C.POINTER(_Point)]),
             (user, "CreatePopupMenu", HANDLE, []),
             (user, "AppendMenuW", BOOL, [HANDLE, UINT, WPARAM, word]),
@@ -105,6 +109,7 @@ class TrayIndicator:
         self._status, self._advanced = "waiting", False
         self._closed = self._toggle_requested = False
         self._window = self._api = None
+        self._icons = {}
         self._registered = self._version4 = False
         self._menu_open = False
         self._thread = None
@@ -149,12 +154,12 @@ class TrayIndicator:
 
     def _publish(self, hwnd):
         with self._lock:
-            label, icon = STATES.get(self._status, STATES["error"])
+            label, shape, fallback = STATES.get(self._status, STATES["error"])
             registered = self._registered
         data = self._icon_data(hwnd)
         data.uFlags |= NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP
         data.uCallbackMessage = TRAY_EVENT
-        data.hIcon = self._api.LoadIconW(None, icon)
+        data.hIcon = self._icons.get(shape) or self._api.LoadIconW(None, fallback)
         data.szTip = f"NPU Hybrid — {label}"
         notify = self._api.Shell_NotifyIconW
         if registered and notify(NIM_MODIFY, C.byref(data)):
@@ -211,6 +216,12 @@ class TrayIndicator:
         hwnd = registered_class = None
         try:
             api = self._api = _WindowsApi()
+            for shape in ARTWORK:
+                resource = icon_resource(shape)
+                icon = api.CreateIconFromResourceEx(C.create_string_buffer(resource), len(resource),
+                                                    1, 0x00030000, 0, 0, 0)
+                if icon:
+                    self._icons[shape] = icon
             taskbar_created = api.RegisterWindowMessageW("TaskbarCreated")
             instance = api.GetModuleHandleW(None)
             class_name = f"OsaurusArm64Assist.Tray.{uuid.uuid4()}"
@@ -267,3 +278,6 @@ class TrayIndicator:
                 api.DestroyWindow(hwnd)
             if registered_class:
                 api.UnregisterClassW(class_name, instance)
+            for icon in self._icons.values():
+                api.DestroyIcon(icon)
+            self._icons.clear()

@@ -1,4 +1,4 @@
-"""The advanced-menu choice is queued for the supervisor to apply."""
+"""Tray status and menu interactions."""
 
 import unittest
 from unittest import mock
@@ -33,6 +33,32 @@ class TrayMenuTests(unittest.TestCase):
         self.api.TrackPopupMenu.return_value = 0
         self.indicator._menu(50, (300, 400))
         self.assertFalse(self.indicator.take_toggle_request())
+
+    def test_publish_uses_the_icon_and_tooltip_for_current_state(self):
+        self.indicator._icons = {"egg": 101, "hatchling": 102, "attention": 103}
+        self.api.Shell_NotifyIconW.return_value = True
+
+        for status, icon, label in [
+            ("waiting", 101, "Waiting for Osaurus"),
+            ("starting", 101, "Starting"),
+            ("ready", 102, "Ready"),
+            ("model_loaded", 102, "Ready — model loaded"),
+            ("error", 103, "Needs attention"),
+        ]:
+            with self.subTest(status=status):
+                self.indicator.update(status, advanced=False)
+                self.indicator._publish(50)
+                _, data = self.api.Shell_NotifyIconW.call_args.args
+                self.assertEqual(data._obj.hIcon, icon)
+                self.assertEqual(data._obj.szTip, f"NPU Hybrid — {label}")
+        self.api.LoadIconW.assert_not_called()
+
+    def test_publish_uses_stock_icon_if_custom_artwork_is_unavailable(self):
+        self.api.LoadIconW.return_value = 321
+        self.indicator._publish(50)
+        self.api.LoadIconW.assert_called_once_with(None, 32512)
+        _, data = self.api.Shell_NotifyIconW.call_args.args
+        self.assertEqual(data._obj.hIcon, 321)
 
 
 if __name__ == "__main__":
