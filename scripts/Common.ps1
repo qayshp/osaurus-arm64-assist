@@ -603,6 +603,21 @@ function Get-AssistOwnedDescendants {
     return $found
 }
 
+function Get-AssistCallingProcessIds {
+    param([int]$ProcessId = $PID)
+    $ids = New-Object 'Collections.Generic.HashSet[int]'
+    $null = $ids.Add($ProcessId)
+    $current = Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId"
+    while ($current -and [int]$current.ParentProcessId -gt 0) {
+        $parentId = [int]$current.ParentProcessId
+        $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$parentId"
+        if (-not $parent -or $parent.SessionId -ne $current.SessionId -or
+            $parent.CreationDate -gt $current.CreationDate -or -not $ids.Add($parentId)) { break }
+        $current = $parent
+    }
+    return @($ids)
+}
+
 function Get-AssistManualServerTransferRequired {
     param([Parameter(Mandatory=$true)][string]$RootPath)
     $statePath = Join-Path $RootPath 'state/server.json'

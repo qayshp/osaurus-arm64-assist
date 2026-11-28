@@ -17,15 +17,18 @@ try {
             Remove-Item -LiteralPath $statePath -Force
         } else {
             $identity = Get-AssistProcessIdentity ([int]$state.pid)
+            $callingProcessIds = @(Get-AssistCallingProcessIds)
             $children = @(Get-AssistOwnedDescendants $identity)
             Write-AssistJson $stopPath @{instance_id=$state.instance_id}
             $clock = [Diagnostics.Stopwatch]::StartNew()
             while ($clock.Elapsed.TotalSeconds -lt 5 -and (Test-AssistSupervisorIdentity $state $root)) { Start-Sleep -Milliseconds 200 }
             if (Test-AssistSupervisorIdentity $state $root) { $children += @(Get-AssistOwnedDescendants $identity) }
-            # The watcher launches only its server/controller descendants, never
-            # Osaurus. Capture identities before termination to reject PID reuse.
+            # Setup can be launched from the tray. Keep its calling process and
+            # ancestors alive while cleaning up the other owned descendants.
             foreach ($child in @($children | Sort-Object pid -Unique)) {
-                if (Test-AssistProcessIdentity $child) { Stop-Process -Id ([int]$child.pid) -ErrorAction SilentlyContinue }
+                if ([int]$child.pid -notin $callingProcessIds -and (Test-AssistProcessIdentity $child)) {
+                    Stop-Process -Id ([int]$child.pid) -ErrorAction SilentlyContinue
+                }
             }
             if (Test-AssistSupervisorIdentity $state $root) { Stop-Process -Id ([int]$state.pid) -ErrorAction Stop }
             if (Test-Path -LiteralPath $statePath) {

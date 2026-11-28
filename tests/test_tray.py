@@ -45,6 +45,32 @@ class TrayMenuTests(unittest.TestCase):
         self.assertFalse(self.indicator.take_quit_request())
         self.assertFalse(self.indicator.take_toggle_request())
 
+    def test_update_menu_queues_the_displayed_version(self):
+        self.indicator.update_release("available", "0.1.7")
+        self.api.TrackPopupMenu.return_value = tray.INSTALL_UPDATE
+        self.indicator._menu(50, (300, 400))
+
+        self.api.AppendMenuW.assert_any_call(100, 0, tray.INSTALL_UPDATE, "Install update 0.1.7")
+        self.assertEqual(self.indicator.take_update_request(), ("install", "0.1.7"))
+        self.assertIsNone(self.indicator.take_update_request())
+
+    def test_update_menu_shows_progress_without_queuing_duplicate_install(self):
+        self.indicator.update_release("downloading", "0.1.7")
+        self.api.TrackPopupMenu.return_value = tray.INSTALL_UPDATE
+        self.indicator._menu(50, (300, 400))
+
+        self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Preparing verified update…")
+        self.assertIsNone(self.indicator.take_update_request())
+
+    def test_update_available_tooltip_preserves_helper_readiness(self):
+        self.indicator.update("ready", advanced=False)
+        self.indicator.update_release("available", "0.1.7")
+        self.api.LoadIconW.return_value = 321
+        self.indicator._publish(50)
+
+        _, data = self.api.Shell_NotifyIconW.call_args.args
+        self.assertEqual(data._obj.szTip, "NPU Hybrid — Ready · Update 0.1.7 available")
+
     def test_publish_uses_the_icon_and_tooltip_for_current_state(self):
         self.indicator._icons = {"egg": 101, "hatchling": 102, "attention": 103}
         self.api.Shell_NotifyIconW.return_value = True

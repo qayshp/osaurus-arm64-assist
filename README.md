@@ -69,6 +69,8 @@ The 16 GB test machine was under severe memory pressure during larger-model and 
 
 The executable bundles the helper source and setup scripts. Setup downloads the pinned runtime and Python dependencies. See the [release build and verification instructions](docs/releases.md) for the installer checksum and build workflow.
 
+The helper checks for new releases in the background. Use the **NPU Hybrid** tray menu to check manually or open setup when an update is available. [Updating from the tray](docs/releases.md#update-from-the-tray)
+
 ### Install from a source checkout
 
 Run these commands in a regular PowerShell terminal. Each script invocation uses `-ExecutionPolicy Bypass` for that new PowerShell process only; it does not change the machine or user execution policy. Keep the source checkout outside the installation directory.

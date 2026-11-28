@@ -412,6 +412,97 @@ class ControllerOwnershipTests(unittest.TestCase):
         self.run.assert_called_once_with("Stop.ps1", ["-ServerOnly", "-AutomaticOwnerId", OWNER])
 
 
+class UpdateControllerTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name) / "helper install"
+        self.path = self.root / "cache" / "updates" / "installer.exe"
+        self.release = SimpleNamespace(version="0.1.7")
+        self.controller = supervisor.UpdateController(self.root)
+        for name, target, attribute, options in (
+            ("worker", supervisor.threading, "Thread", {}),
+            ("check", supervisor.updates, "check_for_update", {"return_value": self.release}),
+            ("download", supervisor.updates, "download_update", {"return_value": self.path}),
+            ("shell_open", supervisor.os, "startfile", {"create": True}),
+        ):
+            patch = mock.patch.object(target, attribute, **options)
+            setattr(self, name, patch.start())
+            self.addCleanup(patch.stop)
+
+    def finish_worker(self, now):
+        args = self.worker.call_args.kwargs
+        self.assertTrue(args["daemon"])
+        args["target"]()
+        self.controller.step(now, None)
+
+    def offer_update(self):
+        self.controller.step(0, None)
+        self.finish_worker(1)
+        self.assertEqual((self.controller.state, self.controller.version), ("available", "0.1.7"))
+
+    def test_background_check_is_nonblocking_and_runs_at_most_daily(self):
+        self.controller.step(100, None)
+        self.assertEqual(self.controller.state, "checking")
+        self.check.assert_not_called()
+        self.controller.step(105, None)
+        self.worker.assert_called_once()
+        self.finish_worker(106)
+        self.check.assert_called_once_with(supervisor.__version__)
+        self.controller.step(100 + self.controller.CHECK_INTERVAL - 1, None)
+        self.worker.assert_called_once()
+        self.controller.step(100 + self.controller.CHECK_INTERVAL, None)
+        self.assertEqual(self.worker.call_count, 2)
+        self.download.assert_not_called()
+        self.shell_open.assert_not_called()
+
+    def test_explicit_install_checks_again_then_opens_verified_setup_with_root(self):
+        self.offer_update()
+        self.controller.step(2, ("install", "0.1.6"))
+        self.worker.assert_called_once()
+        self.controller.step(3, ("install", "0.1.7"))
+        self.finish_worker(4)
+        self.assertEqual(self.controller.state, "launching")
+        self.shell_open.assert_not_called()
+        self.download.assert_called_once_with(self.release, self.root / "cache" / "updates")
+        self.finish_worker(5)
+        self.shell_open.assert_called_once_with(str(self.path), "open",
+                                               f'--root "{self.root}"', str(self.root), 1)
+        self.assertEqual((self.controller.state, self.controller.version), ("setup_opened", None))
+        self.controller.step(6, ("install", "0.1.7"))
+        self.assertEqual(self.worker.call_count, 3)
+        self.controller.step(7, ("check", None))
+        self.finish_worker(8)
+        self.assertEqual((self.controller.state, self.controller.version), ("available", "0.1.7"))
+
+    def test_changed_release_needs_a_new_install_action(self):
+        self.offer_update()
+        self.check.return_value = SimpleNamespace(version="0.1.8")
+        self.controller.step(2, ("install", "0.1.7"))
+        self.finish_worker(3)
+        self.assertEqual((self.controller.state, self.controller.version), ("available", "0.1.8"))
+        self.download.assert_not_called()
+        self.shell_open.assert_not_called()
+
+    def test_unavailable_download_leaves_setup_unlaunched_and_retriable(self):
+        self.offer_update()
+        self.download.side_effect = OSError("bad download")
+        self.controller.step(2, ("install", "0.1.7"))
+        self.finish_worker(3)
+        self.assertEqual((self.controller.state, self.controller.version), ("download_failed", "0.1.7"))
+        self.shell_open.assert_not_called()
+
+    def test_cancelled_shell_launch_reenables_the_same_update(self):
+        self.offer_update()
+        self.shell_open.side_effect = OSError("operation cancelled")
+        self.controller.step(2, ("install", "0.1.7"))
+        self.finish_worker(3)
+        self.finish_worker(4)
+        self.assertEqual((self.controller.state, self.controller.version), ("launch_failed", "0.1.7"))
+        self.controller.step(5, ("install", "0.1.7"))
+        self.assertEqual(self.controller.state, "downloading")
+
+
 class StateAndWatchTests(unittest.TestCase):
     def test_read_json_accepts_bounded_objects_only(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -424,6 +515,40 @@ class StateAndWatchTests(unittest.TestCase):
             self.assertEqual(supervisor.read_json(path), {"safe": True})
             path.write_bytes(value+b' '*(1024*1024+1-len(value)))
             self.assertIsNone(supervisor.read_json(path))
+
+    def test_watch_reports_updates_with_osaurus_closed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root/".osaurus-arm64-assist-install.json").write_text(json.dumps({
+                "product": supervisor.PRODUCT, "root": str(root), "installation_id": OWNER}), encoding="utf-8")
+            monitor, controller, mutex = FakeMonitor(sample("absent")), FakeController(), mock.Mock()
+            controller.model_ready = False
+            indicator = mock.Mock(registered=True)
+            indicator.take_quit_request.return_value = False
+            indicator.take_toggle_request.return_value = False
+            indicator.take_update_request.return_value = None
+            updater = mock.Mock(state="available", version="0.1.7")
+            states = []
+
+            def snapshot(_):
+                states.append(supervisor.read_json(root/"state/supervisor.json"))
+
+            fake_os = SimpleNamespace(name="nt", path=os.path, devnull=os.devnull)
+            with mock.patch.object(supervisor, "os", fake_os), \
+                    mock.patch.object(supervisor, "own_identity", return_value={"pid": 123, "creation_filetime": 456, "session_id": 1}), \
+                    mock.patch.object(supervisor, "SingleInstance", return_value=mutex), \
+                    mock.patch.object(supervisor, "AppMonitor", return_value=monitor), \
+                    mock.patch.object(supervisor, "ServerController", return_value=controller), \
+                    mock.patch.object(supervisor, "UpdateController", return_value=updater), \
+                    mock.patch("osaurus_arm64_assist.tray.TrayIndicator", return_value=indicator), \
+                    mock.patch.object(supervisor.configuration, "load", side_effect=({"auto_start": True}, {"auto_start": False})), \
+                    mock.patch.object(supervisor.time, "sleep", side_effect=snapshot):
+                supervisor.watch(root/"config.json")
+
+            updater.step.assert_called_once_with(mock.ANY, None)
+            indicator.update_release.assert_called_once_with("available", "0.1.7")
+            self.assertEqual((states[0]["app_state"], states[0]["update_version"]), ("absent", "0.1.7"))
+            self.assertEqual(controller.start_count, 0)
 
     def test_disabled_configuration_closes_watcher_resources_without_sampling_or_starting(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -438,6 +563,7 @@ class StateAndWatchTests(unittest.TestCase):
                     mock.patch.object(supervisor, "SingleInstance", return_value=mutex), \
                     mock.patch.object(supervisor, "AppMonitor", return_value=monitor), \
                     mock.patch.object(supervisor, "ServerController", return_value=controller), \
+                    mock.patch.object(supervisor, "UpdateController", return_value=mock.Mock(state="idle", version=None)), \
                     mock.patch("osaurus_arm64_assist.tray.TrayIndicator"), \
                     mock.patch.object(supervisor.configuration, "load", return_value={"auto_start": False}), \
                     mock.patch.object(supervisor.time, "sleep") as sleep:
@@ -474,6 +600,7 @@ class StateAndWatchTests(unittest.TestCase):
                     mock.patch.object(supervisor, "SingleInstance", return_value=mutex), \
                     mock.patch.object(supervisor, "AppMonitor", return_value=monitor), \
                     mock.patch.object(supervisor, "ServerController", return_value=controller), \
+                    mock.patch.object(supervisor, "UpdateController", return_value=mock.Mock(state="idle", version=None)), \
                     mock.patch("osaurus_arm64_assist.tray.TrayIndicator", return_value=indicator), \
                     mock.patch.object(supervisor.configuration, "load", return_value={"auto_start": True}), \
                     mock.patch.object(supervisor.time, "sleep", side_effect=snapshot):

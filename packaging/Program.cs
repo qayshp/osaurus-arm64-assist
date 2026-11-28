@@ -17,11 +17,32 @@ internal static class Program
 
         bool verifyOnly = arguments is ["--verify-payload"];
         bool licensesOnly = arguments is ["--licenses"];
-        string? pythonPath = arguments is ["--python", var selectedPython] ? selectedPython : null;
-        if (arguments.Length > 0 && !verifyOnly && !licensesOnly && pythonPath is null)
+        string? pythonPath = null;
+        string? rootPath = null;
+        if (!verifyOnly && !licensesOnly)
         {
-            PrintUsage();
-            return 2;
+            if (arguments.Length % 2 != 0)
+            {
+                PrintUsage();
+                return 2;
+            }
+            for (int index = 0; index < arguments.Length; index += 2)
+            {
+                string value = arguments[index + 1];
+                if (!string.IsNullOrWhiteSpace(value) && arguments[index] == "--python" && pythonPath is null)
+                {
+                    pythonPath = value;
+                }
+                else if (!string.IsNullOrWhiteSpace(value) && arguments[index] == "--root" && rootPath is null)
+                {
+                    rootPath = value;
+                }
+                else
+                {
+                    PrintUsage();
+                    return 2;
+                }
+            }
         }
 
         bool install = !verifyOnly && !licensesOnly;
@@ -62,7 +83,7 @@ internal static class Program
             {
                 archive.ExtractToDirectory(stagingDirectory);
                 CheckPayload(stagingDirectory);
-                int status = RunPowerShell(stagingDirectory, verifyOnly, pythonPath);
+                int status = RunPowerShell(stagingDirectory, verifyOnly, pythonPath, rootPath);
                 if (status != 0)
                 {
                     Console.Error.WriteLine(verifyOnly
@@ -116,6 +137,7 @@ internal static class Program
         Console.WriteLine("Run this executable to install or update Osaurus ARM64 Assist for the current user.");
         Console.WriteLine("Command-line options");
         Console.WriteLine("  --python <path>      Use a specific native ARM64 Python executable.");
+        Console.WriteLine("  --root <path>        Update an existing helper installation at this path.");
         Console.WriteLine("  --verify-payload     Verify the packaged files without running setup.");
         Console.WriteLine("  --licenses           Show the packaged license and third-party notices.");
     }
@@ -135,7 +157,8 @@ internal static class Program
         foreach (string file in new[]
         {
             "Invoke-Installer.ps1", "scripts/Install.ps1", "scripts/Connect-Osaurus.ps1",
-            "src/osaurus_arm64_assist/tray.py", "pyproject.toml", "requirements.lock", "runtime.lock.json",
+            "src/osaurus_arm64_assist/tray.py", "src/osaurus_arm64_assist/updates.py",
+            "pyproject.toml", "requirements.lock", "runtime.lock.json",
             "LICENSE", "dotnet/LICENSE.TXT", "dotnet/THIRD-PARTY-NOTICES.TXT"
         })
         {
@@ -146,7 +169,7 @@ internal static class Program
         }
     }
 
-    private static int RunPowerShell(string stagingDirectory, bool verifyOnly, string? pythonPath)
+    private static int RunPowerShell(string stagingDirectory, bool verifyOnly, string? pythonPath, string? rootPath)
     {
         // The native system PowerShell is available on Windows without a separate install.
         // Setting a policy for this process leaves user and machine policies untouched.
@@ -175,6 +198,11 @@ internal static class Program
         {
             start.ArgumentList.Add("-PythonPath");
             start.ArgumentList.Add(Path.GetFullPath(pythonPath));
+        }
+        if (rootPath is not null)
+        {
+            start.ArgumentList.Add("-RootPath");
+            start.ArgumentList.Add(Path.GetFullPath(rootPath));
         }
 
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Windows PowerShell did not start.");

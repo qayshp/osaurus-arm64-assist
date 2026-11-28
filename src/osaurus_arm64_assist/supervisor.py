@@ -3,13 +3,15 @@ import http.client
 import json
 import os
 from pathlib import Path
+from queue import Empty, SimpleQueue
 import subprocess
 import sys
+import threading
 import time
 from urllib.parse import urlsplit
 import uuid
 
-from . import config as configuration
+from . import __version__, config as configuration, updates
 from .catalog import set_show_experimental_models, show_experimental_models
 from .idle_policy import IdlePolicyError, discover_endpoint
 from .osaurus_sync import MAX_BYTES, SyncError, read_json as read_osaurus_json
@@ -304,6 +306,93 @@ def update_indicator(indicator, status, model_ready, advanced):
     indicator.update(state, advanced=advanced)
 
 
+class UpdateController:
+    """Check on sign-in and daily without blocking local app supervision."""
+
+    CHECK_INTERVAL = 24 * 60 * 60
+
+    def __init__(self, root):
+        self.root = Path(root)
+        self.state = "idle"
+        self.release = None
+        self._next_check = float("-inf")
+        self._pending = False
+        self._results = SimpleQueue()
+
+    @property
+    def version(self):
+        return self.release.version if self.release else None
+
+    def step(self, now, request):
+        if self._pending:
+            self._finish_work()
+            return
+        check_due = request is None and now >= self._next_check
+        if request == ("check", None) or check_due:
+            self._next_check = now + self.CHECK_INTERVAL
+            self._start_work("checking", lambda: updates.check_for_update(__version__))
+        elif self.release and request == ("install", self.version):
+            selected = self.release
+            self._start_work("downloading", lambda: self._prepare_update(selected))
+
+    def _start_work(self, state, action):
+        self.state = state
+        self._pending = True
+
+        def work():
+            try:
+                self._results.put((action(), None))
+            except Exception as error:
+                self._results.put((None, type(error).__name__))
+
+        try:
+            threading.Thread(target=work, name="NPU Hybrid update", daemon=True).start()
+        except RuntimeError as error:
+            self._results.put((None, type(error).__name__))
+
+    def _finish_work(self):
+        try:
+            result, error = self._results.get_nowait()
+        except Empty:
+            return
+        self._pending = False
+        if error:
+            print(f"Helper update {self.state} failed ({error})")
+            if self.state == "checking":
+                self.release = None
+            self.state = {"checking": "check_failed", "downloading": "download_failed",
+                          "launching": "launch_failed"}[self.state]
+        elif self.state == "checking":
+            self._set_release(result)
+        elif self.state == "downloading":
+            release, installer = result
+            self._set_release(release)
+            if installer is not None:
+                self._start_work("launching", lambda: self._open_setup(installer))
+        else:
+            # Shell launch doesn't wait for setup. Require another explicit
+            # check before retrying a setup window the user dismissed.
+            self.release = None
+            self.state = "setup_opened"
+
+    def _set_release(self, release):
+        self.release = release
+        self.state = "available" if release else "current"
+
+    def _prepare_update(self, selected):
+        release = updates.check_for_update(__version__)
+        if release != selected:
+            return release, None
+        installer = updates.download_update(release, self.root / "cache" / "updates")
+        return release, installer
+
+    def _open_setup(self, installer):
+        # Use the normal Windows shell so an internet-origin installer keeps
+        # all Windows reputation checks and its own interactive confirmation.
+        arguments = subprocess.list2cmdline(["--root", str(self.root)])
+        os.startfile(str(installer), "open", arguments, str(self.root), 1)
+
+
 def watch(config_path):
     if os.name != "nt":
         raise ValueError("Automatic app lifecycle requires Windows")
@@ -328,7 +417,7 @@ def watch(config_path):
     log = (root / "logs" / "supervisor.log").open("a", encoding="utf-8", buffering=1)
     original_stdout, original_stderr = sys.stdout, sys.stderr
     sys.stdout = sys.stderr = log
-    monitor = controller = indicator = None
+    monitor = controller = indicator = updater = None
     state_path = root / "state" / "supervisor.json"
     stop_path = root / "state" / "supervisor-stop.json"
     record = {"product": PRODUCT, "installation_id": installation_id, "instance_id": instance,
@@ -344,6 +433,7 @@ def watch(config_path):
         try:
             from .tray import TrayIndicator
             indicator = TrayIndicator(icon_id=installation_id)
+            updater = UpdateController(root)
         except (OSError, RuntimeError) as error:
             print(f"Tray unavailable ({type(error).__name__})")
         advanced = show_experimental_models(config_path)
@@ -372,6 +462,9 @@ def watch(config_path):
                     update = {"status": "stopping", "app_state": "unknown", "app_pids": [],
                               "last_error": "server_stop_pending"}
                 else:
+                    if updater:
+                        updater.step(time.monotonic(), indicator.take_update_request())
+                        indicator.update_release(updater.state, updater.version)
                     if indicator and indicator.take_toggle_request():
                         try:
                             set_show_experimental_models(config_path, not advanced)
@@ -387,6 +480,8 @@ def watch(config_path):
             if indicator:
                 update_indicator(indicator, update["status"], controller.model_ready, advanced)
             update.update(show_experimental_models=advanced, tray_registered=bool(indicator and indicator.registered))
+            if updater:
+                update.update(update_status=updater.state, update_version=updater.version)
             if update != previous:
                 configuration.atomic_json(state_path, {**record, **update})
                 previous = update

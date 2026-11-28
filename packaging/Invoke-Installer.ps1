@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$PythonPath, [switch]$VerifyPayload)
+param([string]$PythonPath, [string]$RootPath, [switch]$VerifyPayload)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $scripts = Join-Path $PSScriptRoot 'scripts'
@@ -25,4 +25,5 @@ if ($VerifyPayload) {
 $null = Get-AssistOsaurus
 $arguments = @{ ConnectOsaurus = $true }
 if ($PythonPath) { $arguments.PythonPath = $PythonPath }
+if ($RootPath) { $arguments.RootPath = Assert-AssistInstallation (Resolve-AssistRoot $RootPath) }
 & $install @arguments

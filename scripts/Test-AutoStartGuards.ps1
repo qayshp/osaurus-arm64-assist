@@ -118,6 +118,25 @@ try {
         Remove-Item -LiteralPath (Join-Path $root 'state/server.json') -Force
     }
 
+    & {
+        $created = [DateTime]::UtcNow
+        $mockProcesses = @{
+            100 = [pscustomobject]@{ ParentProcessId=200; SessionId=1; CreationDate=$created }
+            200 = [pscustomobject]@{ ParentProcessId=300; SessionId=1; CreationDate=$created.AddSeconds(-1) }
+            300 = [pscustomobject]@{ ParentProcessId=400; SessionId=1; CreationDate=$created.AddSeconds(-2) }
+            400 = [pscustomobject]@{ ParentProcessId=0; SessionId=1; CreationDate=$created.AddSeconds(1) }
+        }
+        function Get-CimInstance {
+            param($ClassName, $Filter)
+            $mockPid = [int]($Filter -replace '^ProcessId=', '')
+            $mockProcesses[$mockPid]
+        }
+        $calling = @(Get-AssistCallingProcessIds 100 | Sort-Object)
+        Assert-Test (($calling -join ',') -eq '100,200,300') 'update handoff keeps the caller and its actual ancestors, excluding reused parent PIDs'
+        $mockProcesses[200].SessionId = 2
+        Assert-Test ((@(Get-AssistCallingProcessIds 100) -join ',') -eq '100') 'update handoff does not trust a parent from another Windows session'
+    }
+
     $ready=Join-Path $base 'lock-ready.txt'
     $lockScript=Join-Path $base 'lock.ps1'
     $commonPath=Join-Path $PSScriptRoot 'Common.ps1'
