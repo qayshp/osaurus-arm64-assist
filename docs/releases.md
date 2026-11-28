@@ -5,7 +5,7 @@ Download the `*-win-arm64.exe` asset and its companion `.sha256` file from [GitH
 The installer is unsigned. To verify the download, compare the hash in the `.sha256` file against the result of the following command, using the filename of the downloaded executable.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\OsaurusArm64Assist-0.1.5-win-arm64.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\OsaurusArm64Assist-0.1.6-win-arm64.exe
 ```
 
 ## Build a draft release
