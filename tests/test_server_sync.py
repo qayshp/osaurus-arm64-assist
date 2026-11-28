@@ -95,13 +95,16 @@ class ServerSyncTests(unittest.TestCase):
         response = connection.getresponse()
         return response.status, json.loads(response.read())
 
-    def post(self, body=None, path="/v1/chat/completions"):
-        value = {} if path == "/admin/benchmark" else {
-            "model": "shared/Raptor", "messages": [{"role": "user", "content": "synthetic"}], "max_tokens": 32}
+    def post(self, body=None, path="/v1/chat/completions", authenticated=True):
+        value = {}
+        if path == "/v1/chat/completions":
+            value.update(model="shared/Raptor", messages=[{"role": "user", "content": "synthetic"}], max_tokens=32)
         value.update(body or {})
         connection = self.connection()
-        connection.request("POST", path, body=json.dumps(value, ensure_ascii=False).encode(),
-                           headers={"Authorization": "Bearer " + self.manager.config["api_key"], "Content-Type": "application/json"})
+        headers = {"Content-Type": "application/json"}
+        if authenticated:
+            headers["Authorization"] = "Bearer " + self.manager.config["api_key"]
+        connection.request("POST", path, body=json.dumps(value, ensure_ascii=False).encode(), headers=headers)
         response = connection.getresponse()
         return response, response.read()
 
@@ -167,6 +170,26 @@ class ServerSyncTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(health["model_sync"]["inventory_models"], 2)
         self.assertEqual(self.manager.refreshes, 0)
+
+    def test_catalog_withdrawal_hides_discovery_without_changing_saved_routes(self):
+        control = "/admin/catalog/visibility"
+        self.assertTrue(self.get("/health", False)[1]["catalog_visible"])
+        self.assertEqual(self.post({"visible": False}, control, authenticated=False)[0].status, 401)
+        self.assertEqual(self.post({"visible": 0}, control)[0].status, 400)
+        self.assertTrue(self.get("/health", False)[1]["catalog_visible"])
+
+        response, raw = self.post({"visible": False}, control)
+        self.assertEqual((response.status, json.loads(raw)), (200, {"visible": False}))
+        self.assertFalse(self.get("/health", False)[1]["catalog_visible"])
+        self.assertEqual(self.get("/v1/models", False)[0], 401)
+        self.assertEqual(self.get("/v1/models"), (200, {"object": "list", "data": []}))
+        self.assertEqual(self.manager.refreshes, 0, "the empty catalog should not refresh Osaurus while quitting")
+        self.assertEqual([m["id"] for m in self.get("/sync")[1]["models"]], ["shared/Raptor", "shared/Other"])
+        self.assertEqual(self.post()[0].status, 200)
+
+        response, raw = self.post({"visible": True}, control)
+        self.assertEqual((response.status, json.loads(raw)), (200, {"visible": True}))
+        self.assertEqual([m["id"] for m in self.get("/v1/models")[1]["data"]], ["shared/Raptor"])
 
     def test_shared_native_merges_sampling_and_template_defaults_preserving_zero(self):
         response, raw = self.post({"temperature": 0, "min_p": 0, "top_k": 0, "seed": 0,

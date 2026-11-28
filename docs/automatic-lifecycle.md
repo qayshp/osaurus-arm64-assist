@@ -50,6 +50,10 @@ Right-click the icon and choose **Advanced → Show experimental models** to see
 
 Right-click the icon and choose **Quit Helper** to stop the watcher and its managed server and model workers. The helper requests a graceful shutdown first. If it cannot complete the stop, the icon reports **Needs attention** and you can choose **Quit Helper** again. Osaurus stays open and the Startup shortcut and settings are preserved. The helper stays off for the rest of this Windows session unless you run its Startup shortcut or re-enable it with the script below. An enabled Startup shortcut starts the watcher again at the next Windows sign-in.
 
+On quit, the helper withdraws its model list and asks Osaurus to refresh before the companion listener stops. Startup restores the list and retries discovery while Osaurus catches up. The existing provider and its model IDs are kept for saved chats and agents.
+
+A forced termination can leave the picker showing its cached list until Osaurus refreshes. Osaurus for Windows 1.0.5 can also pause retries for about 30 seconds after an unsuccessful provider lookup. The desktop picker has a separate cache. Reopen it after the cache expires to refresh its entries.
+
 ## Disable automatic management
 
 For the default installation, run this from the source checkout:

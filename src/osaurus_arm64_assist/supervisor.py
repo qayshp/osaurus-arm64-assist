@@ -11,7 +11,8 @@ import uuid
 
 from . import config as configuration
 from .catalog import set_show_experimental_models, show_experimental_models
-from .idle_policy import discover_endpoint
+from .idle_policy import IdlePolicyError, discover_endpoint
+from .osaurus_sync import MAX_BYTES, SyncError, read_json as read_osaurus_json
 from .windows_process import AppMonitor, SingleInstance, own_identity
 
 PRODUCT = "org.osaurus-community.arm64-assist"
@@ -37,6 +38,9 @@ class ServerController:
         self.pending = None
         self.refresh_pending = False
         self.observed_instance = None
+        self.origin = None
+        self.catalog_visible = None
+        self.model_sync_status = None
         self.model_ready = False
         self.last_refresh = float("-inf")
         self.log = (self.root / "logs" / "supervisor-commands.log").open("a", encoding="utf-8")
@@ -59,46 +63,56 @@ class ServerController:
         return value
 
     @staticmethod
-    def _get(origin, path, api_key=None, read_body=True):
+    def _request(origin, path, api_key=None, *, payload=None):
         parsed = urlsplit(origin)
         connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=1)
         headers = {"Connection": "close"}
         if api_key:
             headers["Authorization"] = "Bearer " + api_key
+        if payload is not None:
+            headers["Content-Type"] = "application/json"
+            payload = json.dumps(payload).encode("utf-8")
         try:
-            connection.request("GET", path, headers=headers)
+            connection.request("GET" if payload is None else "POST", path, body=payload, headers=headers)
             response = connection.getresponse()
             if response.status != 200:
                 return None
-            if not read_body:
-                return True
-            data = response.read(65537)
-            if len(data) > 65536:
+            data = response.read(MAX_BYTES + 1)
+            if len(data) > MAX_BYTES:
                 return None
             return json.loads(data)
-        except (OSError, ValueError, http.client.HTTPException):
+        except (OSError, ValueError, RecursionError, http.client.HTTPException):
             return None
         finally:
             connection.close()
 
     def running(self):
         self.model_ready = False
+        self.origin = self.catalog_visible = self.model_sync_status = None
         value = self._state()
         if not value:
             return False
         port = value.get("port")
         if isinstance(port, bool) or not isinstance(port, int) or not 1024 <= port <= 65535:
             return False
-        health = self._get(f"http://127.0.0.1:{port}", "/health")
+        origin = f"http://127.0.0.1:{port}"
+        health = self._request(origin, "/health")
         running = bool(isinstance(health, dict) and health.get("service") == "osaurus-arm64-assist"
                     and health.get("instance_id") == value.get("instance_id")
                     and type(health.get("pid")) is int
                     and health.get("pid") == value.get("identity", {}).get("pid"))
-        if running and self.observed_instance != value["instance_id"]:
-            self.observed_instance = value["instance_id"]
-            self.refresh_pending = True
         if running:
+            self.origin = origin
+            self.catalog_visible = health.get("catalog_visible")
             self.model_ready = health.get("model_ready") is True
+            sync = health.get("model_sync")
+            self.model_sync_status = sync.get("status") if isinstance(sync, dict) else None
+            if self.observed_instance != value["instance_id"]:
+                self.observed_instance = value["instance_id"]
+                self.refresh_pending = True
+                self.last_refresh = float("-inf")
+            if self.catalog_visible is False:
+                self.refresh_pending = True
         return running
 
     def _run(self, name, arguments):
@@ -142,15 +156,72 @@ class ServerController:
         self.refresh_pending = False
         return self._run("Stop.ps1", ["-ServerOnly", "-AutomaticOwnerId", self.owner])
 
+    def _set_catalog_visible(self, config, visible):
+        if self.catalog_visible is visible:
+            return True
+        reply = self._request(self.origin, "/admin/catalog/visibility", config["api_key"],
+                              payload={"visible": visible})
+        if not isinstance(reply, dict) or reply.get("visible") is not visible:
+            return False
+        self.catalog_visible = visible
+        return True
+
+    def _provider_id(self):
+        value = read_json(self.root / "state" / "osaurus-registration.json")
+        if (not value or value.get("installation_id") != self.owner or value.get("status") != "connected"
+                or value.get("base_url") != f"{self.origin}/v1"):
+            return None
+        owner = value.get("provider_id")
+        return owner if isinstance(owner, str) and owner.startswith("prov-") else None
+
+    @staticmethod
+    def _model_list(reply):
+        models = reply.get("data") if isinstance(reply, dict) else None
+        if isinstance(models, list) and all(isinstance(item, dict) and isinstance(item.get("id"), str)
+                                            for item in models):
+            return models
+        return None
+
+    def _refresh_osaurus_catalog(self, config):
+        try:
+            endpoint = discover_endpoint(config)
+            if endpoint != self.origin:
+                # Osaurus gives each provider up to five seconds to list models.
+                return self._model_list(read_osaurus_json(endpoint, "/v1/models?refresh=1", timeout=6.0))
+        except (IdlePolicyError, SyncError):
+            pass
+        return None
+
+    def quit(self, config, *, app_present):
+        # Publish an empty picker while the listener still responds, then let
+        # the normal owned shutdown proceed even if discovery is unavailable.
+        if self.running() and self._set_catalog_visible(config, False) and app_present:
+            models = self._refresh_osaurus_catalog(config)
+            provider = self._provider_id()
+            if provider and models and any(item.get("owned_by") == provider for item in models):
+                self._refresh_osaurus_catalog(config)
+        return self.stop()
+
     def refresh_discovery(self, config, now):
-        if not self.refresh_pending or now - self.last_refresh < 5:
+        if not self.origin or not self.refresh_pending or now - self.last_refresh < 5:
             return
         self.last_refresh = now
-        endpoint = discover_endpoint(config)
-        # Osaurus can start querying providers before this listener is ready.
-        # Refresh its ordinary model discovery once its own API is available.
-        if self._get(endpoint, "/v1/models?refresh=1", os.environ.get("OSAURUS_API_KEY"), read_body=False):
-            self.refresh_pending = False
+        if self.catalog_visible is False and not self._set_catalog_visible(config, True):
+            return
+        provider = self._provider_id()
+        if provider:
+            expected = self._model_list(self._request(self.origin, "/v1/models", config["api_key"]))
+            if expected is None or (not expected and self.model_sync_status == "unavailable"):
+                return  # A new automatic catalog may still be scanning.
+        models = self._refresh_osaurus_catalog(config)
+        if models is None:
+            return
+        # Osaurus may return HTTP 200 while a previously offline provider is
+        # still cooling down. Keep retrying until the app's owned list matches.
+        if provider and ({item["id"] for item in models if item.get("owned_by") == provider}
+                         != {item["id"] for item in expected}):
+            return
+        self.refresh_pending = False
 
     def close(self):
         try:
@@ -293,7 +364,7 @@ def watch(config_path):
                 if indicator and indicator.take_quit_request():
                     quit_requested = True
                     indicator.update("stopping", advanced=advanced)
-                    if controller.stop():
+                    if controller.quit(config, app_present=monitor.sample()["state"] == "present"):
                         quit_completed = True
                         break
                     print("Quit Helper could not stop the managed server. Choose Quit Helper again to retry.")

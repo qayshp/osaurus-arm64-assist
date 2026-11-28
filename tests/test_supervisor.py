@@ -12,6 +12,9 @@ from osaurus_arm64_assist import supervisor
 
 OWNER = "11111111-1111-4111-8111-111111111111"
 INSTANCE = "22222222-2222-4222-8222-222222222222"
+ORIGIN = "http://127.0.0.1:8082"
+APP_ORIGIN = "http://127.0.0.1:1444"
+CONFIG = {"osaurus_url": APP_ORIGIN, "api_key": "synthetic-companion-test-key"}
 
 
 def sample(state="present", pid=7, created=133000000000000007):
@@ -54,6 +57,9 @@ class FakeController:
         result = self.stops.pop(0) if self.stops else True
         if result: self.is_running = False
         return result
+
+    def quit(self, config, *, app_present):
+        return self.stop()
 
     def refresh_discovery(self, config, now):
         self.refreshes.append((dict(config), now))
@@ -184,8 +190,10 @@ class ControllerOwnershipTests(unittest.TestCase):
         self.addCleanup(self.controller.log.close)
         run_patch = mock.patch.object(self.controller, "_run", return_value=True)
         self.run = run_patch.start(); self.addCleanup(run_patch.stop)
-        get_patch = mock.patch.object(self.controller, "_get", return_value=self.health())
-        self.get = get_patch.start(); self.addCleanup(get_patch.stop)
+        request_patch = mock.patch.object(self.controller, "_request", return_value=self.health())
+        self.request = request_patch.start(); self.addCleanup(request_patch.stop)
+        osaurus_patch = mock.patch.object(supervisor, "read_osaurus_json", return_value={"data": []})
+        self.osaurus = osaurus_patch.start(); self.addCleanup(osaurus_patch.stop)
 
     def health(self, **changes):
         return {"service": "osaurus-arm64-assist", "instance_id": INSTANCE, "pid": 7, **changes}
@@ -196,28 +204,33 @@ class ControllerOwnershipTests(unittest.TestCase):
         (self.root/"state/server.json").write_text(json.dumps(value), encoding="utf-8")
         return value
 
+    def write_registration(self):
+        registration = {"installation_id": OWNER, "status": "connected", "base_url": ORIGIN + "/v1",
+                        "provider_id": "prov-assist"}
+        (self.root/"state/osaurus-registration.json").write_text(json.dumps(registration), encoding="utf-8")
+
     def test_only_matching_owner_uuid_pid_and_health_identify_running_server(self):
         self.write_state()
         self.assertTrue(self.controller.running())
-        self.get.assert_called_once_with("http://127.0.0.1:8082", "/health")
+        self.request.assert_called_once_with(ORIGIN, "/health")
         for value in (None, {}, self.health(service="other"), self.health(instance_id=OWNER), self.health(pid=8)):
             with self.subTest(health=value):
-                self.get.return_value = value
+                self.request.return_value = value
                 self.assertFalse(self.controller.running())
 
     def test_boolean_health_pid_is_not_an_integer_identity(self):
-        self.write_state(identity={"pid": 1}); self.get.return_value = self.health(pid=True)
+        self.write_state(identity={"pid": 1}); self.request.return_value = self.health(pid=True)
         self.assertFalse(self.controller.running())
 
     def test_ready_model_state_only_comes_from_verified_owned_listener(self):
         self.write_state()
-        self.get.return_value = self.health(model_loaded=True, model_ready=False)
+        self.request.return_value = self.health(model_loaded=True, model_ready=False)
         self.assertTrue(self.controller.running())
         self.assertFalse(self.controller.model_ready)
-        self.get.return_value = self.health(model_loaded=True, model_ready=True)
+        self.request.return_value = self.health(model_loaded=True, model_ready=True)
         self.assertTrue(self.controller.running())
         self.assertTrue(self.controller.model_ready)
-        self.get.return_value = self.health(pid=8, model_ready=True)
+        self.request.return_value = self.health(pid=8, model_ready=True)
         self.assertFalse(self.controller.running())
         self.assertFalse(self.controller.model_ready)
 
@@ -231,7 +244,7 @@ class ControllerOwnershipTests(unittest.TestCase):
                 self.write_state(**changes)
                 self.assertFalse(self.controller.running())
                 self.assertTrue(self.controller.stop())
-        self.get.assert_not_called(); self.run.assert_not_called()
+        self.request.assert_not_called(); self.run.assert_not_called()
 
     def test_matching_owned_stop_passes_owner_and_server_only_flags(self):
         self.write_state(); self.controller.refresh_pending = True
@@ -287,17 +300,116 @@ class ControllerOwnershipTests(unittest.TestCase):
         child.wait.assert_called_once_with(timeout=45)
 
     def test_discovery_retries_on_its_own_interval_and_never_calls_inference(self):
-        self.controller.refresh_pending = True; self.get.side_effect = [None, True]
-        with mock.patch.dict(os.environ, {"OSAURUS_API_KEY": "synthetic-osaurus-key"}):
-            self.controller.refresh_discovery({"osaurus_url": "http://127.0.0.1:1444"}, 0)
-            self.controller.refresh_discovery({"osaurus_url": "http://127.0.0.1:1444"}, 4.9)
-            self.assertEqual(self.get.call_count, 1)
-            self.controller.refresh_discovery({"osaurus_url": "http://127.0.0.1:1444"}, 5)
-            self.controller.refresh_discovery({"osaurus_url": "http://127.0.0.1:1444"}, 10)
-        self.assertEqual(self.get.call_args_list, [mock.call("http://127.0.0.1:1444", "/v1/models?refresh=1",
-            "synthetic-osaurus-key", read_body=False)] * 2)
+        self.write_state()
+        self.assertTrue(self.controller.running())
+        self.osaurus.side_effect = [supervisor.SyncError("network_unavailable"), {"data": []}]
+        self.controller.refresh_discovery(CONFIG, 0)
+        self.controller.refresh_discovery(CONFIG, 4.9)
+        self.assertEqual(self.osaurus.call_count, 1)
+        self.controller.refresh_discovery(CONFIG, 5)
+        self.controller.refresh_discovery(CONFIG, 10)
+        self.assertEqual(self.osaurus.call_args_list,
+                         [mock.call(APP_ORIGIN, "/v1/models?refresh=1", timeout=6.0)] * 2)
         self.assertFalse(self.controller.refresh_pending)
+        self.request.assert_called_once_with(ORIGIN, "/health")
         self.run.assert_not_called()
+
+    def test_stale_success_retries_until_the_expected_owned_models_are_restored(self):
+        self.write_state(); self.write_registration()
+        self.assertTrue(self.controller.running())
+        self.request.return_value = {"data": [{"id": "raptor-hybrid"}]}
+        other_provider = {"id": "raptor-hybrid", "owned_by": "prov-other"}
+        our_model = {"id": "raptor-hybrid", "owned_by": "prov-assist"}
+        self.osaurus.side_effect = [{"data": [other_provider]}] * 6 + [{"data": [other_provider, our_model]}]
+        for now in range(0, 30, 5):
+            self.controller.refresh_discovery(CONFIG, now)
+            self.assertTrue(self.controller.refresh_pending)
+        self.controller.refresh_discovery(CONFIG, 30)
+        self.assertFalse(self.controller.refresh_pending)
+        self.assertEqual(self.osaurus.call_count, 7)
+        expected = mock.call(ORIGIN, "/v1/models", CONFIG["api_key"])
+        self.assertEqual(self.request.call_args_list[1:], [expected] * 7)
+        self.run.assert_not_called()
+
+    def test_empty_owned_catalog_completes_only_after_inventory_has_been_available(self):
+        self.write_state(); self.write_registration()
+        self.request.side_effect = [
+            self.health(catalog_visible=True, model_sync={"status": "unavailable"}),
+            {"data": []},
+            self.health(catalog_visible=True, model_sync={"status": "live"}),
+            {"data": []},
+        ]
+        self.assertTrue(self.controller.running())
+        self.controller.refresh_discovery(CONFIG, 0)
+        self.assertTrue(self.controller.refresh_pending)
+        self.osaurus.assert_not_called()
+        self.assertTrue(self.controller.running())
+        self.osaurus.return_value = {"data": [{"id": "other", "owned_by": "prov-other"}]}
+        self.controller.refresh_discovery(CONFIG, 5)
+        self.assertFalse(self.controller.refresh_pending)
+        self.osaurus.assert_called_once()
+
+    def test_adopting_a_hidden_listener_restores_visibility_before_discovery(self):
+        self.write_state(); self.write_registration()
+        self.request.side_effect = [
+            self.health(catalog_visible=False), None, {"visible": True}, {"data": [{"id": "raptor-hybrid"}]},
+        ]
+        self.osaurus.return_value = {"data": [{"id": "raptor-hybrid", "owned_by": "prov-assist"}]}
+        self.assertTrue(self.controller.running())
+        self.controller.refresh_discovery(CONFIG, 0)
+        self.assertTrue(self.controller.refresh_pending)
+        self.osaurus.assert_not_called()
+        self.controller.refresh_discovery(CONFIG, 5)
+        self.assertFalse(self.controller.refresh_pending)
+        show = mock.call(ORIGIN, "/admin/catalog/visibility", CONFIG["api_key"], payload={"visible": True})
+        self.assertEqual(self.request.call_args_list, [
+            mock.call(ORIGIN, "/health"), show, show, mock.call(ORIGIN, "/v1/models", CONFIG["api_key"]),
+        ])
+        self.osaurus.assert_called_once()
+        self.run.assert_not_called()
+
+    def test_quit_hides_then_refreshes_a_stale_app_catalog_before_the_owned_stop(self):
+        self.write_state(); self.write_registration()
+        self.request.side_effect = [self.health(catalog_visible=True), {"visible": False}]
+        self.osaurus.side_effect = [  # The first forced request can join a stale in-flight fetch.
+            {"data": [{"id": "raptor-hybrid", "owned_by": "prov-assist"}]}, {"data": []},
+        ]
+        events = mock.Mock()
+        events.attach_mock(self.request, "request")
+        events.attach_mock(self.osaurus, "osaurus")
+        events.attach_mock(self.run, "run")
+        self.assertTrue(self.controller.quit(CONFIG, app_present=True))
+        refresh = mock.call.osaurus(APP_ORIGIN, "/v1/models?refresh=1", timeout=6.0)
+        self.assertEqual(events.mock_calls, [
+            mock.call.request(ORIGIN, "/health"),
+            mock.call.request(ORIGIN, "/admin/catalog/visibility", CONFIG["api_key"], payload={"visible": False}),
+            refresh, refresh, mock.call.run("Stop.ps1", ["-ServerOnly", "-AutomaticOwnerId", OWNER]),
+        ])
+
+    def test_quit_attempts_owned_stop_when_visibility_or_app_refresh_is_unavailable(self):
+        self.write_state()
+        for hide in (None, {"visible": False}):
+            with self.subTest(hide=hide):
+                self.request.side_effect = [self.health(catalog_visible=True), hide]
+                self.osaurus.side_effect = supervisor.SyncError("network_unavailable")
+                self.assertTrue(self.controller.quit(CONFIG, app_present=True))
+        self.assertEqual(self.run.call_count, 2)
+        self.osaurus.assert_called_once()
+
+    def test_quit_without_osaurus_running_does_not_refresh_or_open_it(self):
+        self.write_state()
+        self.request.side_effect = [self.health(catalog_visible=True), {"visible": False}]
+        self.assertTrue(self.controller.quit(CONFIG, app_present=False))
+        self.osaurus.assert_not_called()
+        self.run.assert_called_once_with("Stop.ps1", ["-ServerOnly", "-AutomaticOwnerId", OWNER])
+
+    def test_quit_with_unverified_listener_only_uses_the_safe_stop_path(self):
+        self.write_state()
+        self.request.return_value = self.health(pid=9)
+        self.assertTrue(self.controller.quit(CONFIG, app_present=True))
+        self.request.assert_called_once_with(ORIGIN, "/health")
+        self.osaurus.assert_not_called()
+        self.run.assert_called_once_with("Stop.ps1", ["-ServerOnly", "-AutomaticOwnerId", OWNER])
 
 
 class StateAndWatchTests(unittest.TestCase):
@@ -368,7 +480,8 @@ class StateAndWatchTests(unittest.TestCase):
                 supervisor.watch(config_path)
             self.assertEqual([state["status"] for state in states], ["running", "stopping", "stopping"])
             self.assertEqual(states[1]["last_error"], "server_stop_pending")
-            self.assertEqual(monitor.calls, 1, "failed quit should not go back to automatic startup")
+            self.assertEqual(monitor.calls, 3, "only initial supervision and the two requested quits should sample Osaurus")
+            self.assertEqual(len(controller.refreshes), 1, "failed quit should not restore discovery")
             self.assertEqual(controller.stop_count, 2)
             self.assertFalse(controller.is_running)
             self.assertEqual((monitor.closed, controller.closed), (1, 1))

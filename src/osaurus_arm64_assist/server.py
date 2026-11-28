@@ -71,6 +71,7 @@ class AssistServer(ThreadingHTTPServer):
     def __init__(self, address, manager, instance_id=None):
         self.manager = manager
         self.instance_id = instance_id or str(uuid.uuid4())
+        self.catalog_visible = True
         super().__init__(address, Handler)
 
 
@@ -161,6 +162,7 @@ class Handler(BaseHTTPRequestHandler):
                     loaded = False
                 self.send_json(200, {"service": "osaurus-arm64-assist", "status": "ok", "version": __version__,
                     "pid": os.getpid(), "instance_id": self.server.instance_id,
+                    "catalog_visible": self.server.catalog_visible,
                     "model_loaded": loaded, "active_model": manager.active_profile if loaded else None,
                     "model_ready": loaded and bool(getattr(manager, "ready", None)),
                     "worker_job_attached": bool(manager.job and manager.job.handle),
@@ -170,9 +172,16 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if not self.authorized():
                 self.error(401, "A valid companion API key is required", "authentication_error"); return
+            if path == "/v1/models" and not self.server.catalog_visible:
+                self.send_json(200, {"object": "list", "data": []})
+                return
             config = manager.refresh()
             if path == "/v1/models":
-                listed = picker_profiles(config, advanced=show_experimental_models(getattr(manager, "config_path", None)))
+                # Discovery already in flight can finish while the watcher is quitting.
+                listed = []
+                if self.server.catalog_visible:
+                    advanced = show_experimental_models(getattr(manager, "config_path", None))
+                    listed = picker_profiles(config, advanced=advanced)
                 self.send_json(200, {"object": "list", "data": [
                     {"id": model["id"], "object": "model", "created": 0, "owned_by": "osaurus-arm64-assist",
                      "context_length": model.get("context", 2048), "max_model_len": model.get("context", 2048),
@@ -213,6 +222,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.error(401, "A valid companion API key is required", "authentication_error"); return
             path = urlsplit(self.path).path.rstrip("/")
             body = self.read_body()
+            if path == "/admin/catalog/visibility":
+                if not isinstance(body, dict) or set(body) != {"visible"} or type(body["visible"]) is not bool:
+                    raise ValueError("visible must be a boolean")
+                # Per-listener state only. Existing model IDs still route until shutdown.
+                self.server.catalog_visible = body["visible"]
+                self.send_json(200, {"visible": body["visible"]})
+                return
             if path == "/admin/shutdown":
                 self.send_json(200, {"status": "stopping"})
                 threading.Thread(target=self.server.shutdown, daemon=True).start(); return
