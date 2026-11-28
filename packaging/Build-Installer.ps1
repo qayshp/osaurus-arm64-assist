@@ -1,0 +1,97 @@
+#Requires -Version 7.4
+[CmdletBinding()]
+param(
+    [string]$Version,
+    [string]$OutputDirectory
+)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$repo = Split-Path -Parent $PSScriptRoot
+$project = Join-Path $PSScriptRoot 'OsaurusArm64Assist.Installer.csproj'
+if (-not $OutputDirectory) { $OutputDirectory = Join-Path $repo 'dist' }
+$destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+$metadata = Get-Content -LiteralPath (Join-Path $repo 'pyproject.toml') -Raw
+$match = [regex]::Match($metadata, '(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$')
+if (-not $match.Success) { throw 'Could not read the helper version from pyproject.toml.' }
+$packageVersion = $match.Groups[1].Value
+if ($Version -and $Version -cne $packageVersion) {
+    throw "Requested version $Version does not match package version $packageVersion."
+}
+if (-not $IsWindows) { throw 'Run this build on Windows.' }
+
+$workspace = [IO.Directory]::CreateTempSubdirectory('osaurus-assist-build-')
+$packages = Join-Path $workspace.FullName 'packages'
+$payload = Join-Path $workspace.FullName 'payload.zip'
+$publish = Join-Path $workspace.FullName 'publish'
+$intermediate = (Join-Path $workspace.FullName 'obj') + [IO.Path]::DirectorySeparatorChar
+$bin = (Join-Path $workspace.FullName 'bin') + [IO.Path]::DirectorySeparatorChar
+$properties = @(
+    "-p:BaseIntermediateOutputPath=$intermediate",
+    "-p:BaseOutputPath=$bin",
+    "-p:InstallerPayload=$payload",
+    "-p:Version=$packageVersion",
+    '-p:ContinuousIntegrationBuild=true'
+)
+
+Push-Location -LiteralPath $PSScriptRoot
+try {
+    & dotnet restore $project --packages $packages --source 'https://api.nuget.org/v3/index.json' @properties
+    $projectXml = [xml](Get-Content -LiteralPath $project -Raw)
+    $runtimeVersion = $projectXml.Project.PropertyGroup.RuntimeFrameworkVersion
+    $runtimePack = Join-Path $packages "microsoft.netcore.app.runtime.win-arm64/$runtimeVersion"
+
+    # Only tracked source files participate in packaging. The fixed ZIP timestamp
+    # and ordinal filename order keep the payload independent of the checkout time.
+    $paths = @(
+        & git -C $repo -c core.quotePath=false ls-files -- docs scripts src pyproject.toml requirements.lock README.md LICENSE THIRD_PARTY_NOTICES.md CONTRIBUTING.md runtime.lock.json |
+            Where-Object { $_ -notlike 'scripts/Test-*.ps1' -and $_ -ne 'scripts/test_loopback_http.py' }
+    )
+    $files = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach ($path in $paths) { $files.Add($path, (Join-Path $repo $path)) }
+    $files.Add('Invoke-Installer.ps1', (Join-Path $PSScriptRoot 'Invoke-Installer.ps1'))
+    foreach ($notice in @('LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT')) {
+        $files.Add("dotnet/$notice", (Join-Path $runtimePack $notice))
+    }
+    $date = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+    $archive = [IO.Compression.ZipFile]::Open($payload, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in $files.GetEnumerator()) {
+            $entry = $archive.CreateEntry($file.Key, [IO.Compression.CompressionLevel]::Optimal)
+            $entry.LastWriteTime = $date
+            $source = [IO.File]::OpenRead($file.Value)
+            try {
+                $target = $entry.Open()
+                try { $source.CopyTo($target) } finally { $target.Dispose() }
+            } finally { $source.Dispose() }
+        }
+    } finally { $archive.Dispose() }
+
+    & dotnet publish $project --no-restore -c Release -o $publish @properties
+    $publishedFiles = @(Get-ChildItem -LiteralPath $publish -File -Recurse)
+    if ($publishedFiles.Count -ne 1 -or $publishedFiles[0].Name -cne 'OsaurusArm64Assist.Installer.exe') {
+        throw 'Installer build did not produce exactly one executable.'
+    }
+    $exe = $publishedFiles[0].FullName
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($exe))
+    try {
+        if ($reader.ReadUInt16() -ne 0x5A4D) { throw 'Missing Windows executable header.' }
+        $reader.BaseStream.Position = 0x3C
+        $reader.BaseStream.Position = $reader.ReadInt32()
+        if ($reader.ReadUInt32() -ne 0x00004550 -or $reader.ReadUInt16() -ne 0xAA64) {
+            throw 'Executable is not native Windows ARM64.'
+        }
+    } finally { $reader.Dispose() }
+
+    $null = [IO.Directory]::CreateDirectory($destination)
+    $installer = Join-Path $destination "OsaurusArm64Assist-$packageVersion-win-arm64.exe"
+    Copy-Item -LiteralPath $exe -Destination $installer -Force
+    Write-Output "Built $installer"
+} finally {
+    Pop-Location
+    # Only remove the isolated directory created by this run.
+    $scratchParent = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+    if ($workspace.Parent.FullName.Equals($scratchParent, [StringComparison]::OrdinalIgnoreCase) -and
+        $workspace.Name.StartsWith('osaurus-assist-build-', [StringComparison]::Ordinal)) {
+        Remove-Item -LiteralPath $workspace.FullName -Recurse -Force
+    }
+}

@@ -1,0 +1,24 @@
+[CmdletBinding()]
+param([string]$PythonPath, [switch]$VerifyPayload)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$scripts = Join-Path $PSScriptRoot 'scripts'
+$install = Join-Path $scripts 'Install.ps1'
+
+if ($VerifyPayload) {
+    $scriptFiles = @((Get-Item -LiteralPath $PSCommandPath)) + @(Get-ChildItem -LiteralPath $scripts -Filter '*.ps1' -File)
+    foreach ($scriptFile in $scriptFiles) {
+        $parseErrors = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseFile($scriptFile.FullName, [ref]$null, [ref]$parseErrors)
+        if ($parseErrors) { throw ('Packaged PowerShell parse failed for {0}: {1}' -f $scriptFile.Name, $parseErrors[0].Message) }
+    }
+    Write-Host "Verified $($scriptFiles.Count) packaged PowerShell scripts."
+    return
+}
+
+. (Join-Path $scripts 'Common.ps1')
+# Check the app prerequisite before modifying an installation.
+$null = Get-AssistOsaurus
+$arguments = @{ ConnectOsaurus = $true }
+if ($PythonPath) { $arguments.PythonPath = $PythonPath }
+& $install @arguments
