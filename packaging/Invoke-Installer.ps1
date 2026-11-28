@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $scripts = Join-Path $PSScriptRoot 'scripts'
 $install = Join-Path $scripts 'Install.ps1'
+$null = Get-Command -Name 'Microsoft.PowerShell.Utility\Get-FileHash' -ErrorAction Stop
 
 if ($VerifyPayload) {
     $scriptFiles = @((Get-Item -LiteralPath $PSCommandPath)) + @(Get-ChildItem -LiteralPath $scripts -Filter '*.ps1' -File)

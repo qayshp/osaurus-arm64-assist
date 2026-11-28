@@ -154,7 +154,10 @@ internal static class Program
         {
             FileName = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
             WorkingDirectory = stagingDirectory,
+            UseShellExecute = false,
         };
+        // Let Windows PowerShell build its own module paths when setup is launched from PowerShell 7.
+        start.Environment.Remove("PSModulePath");
         foreach (string argument in new[]
         {
             "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
