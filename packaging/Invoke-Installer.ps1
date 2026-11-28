@@ -7,6 +7,9 @@ $install = Join-Path $scripts 'Install.ps1'
 $null = Get-Command -Name 'Microsoft.PowerShell.Utility\Get-FileHash' -ErrorAction Stop
 
 if ($VerifyPayload) {
+    if ([Environment]::CurrentDirectory -eq $PSScriptRoot) {
+        throw 'Setup processes must start with a working directory outside the temporary payload.'
+    }
     $scriptFiles = @((Get-Item -LiteralPath $PSCommandPath)) + @(Get-ChildItem -LiteralPath $scripts -Filter '*.ps1' -File)
     foreach ($scriptFile in $scriptFiles) {
         $parseErrors = $null

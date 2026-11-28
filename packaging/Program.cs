@@ -153,7 +153,8 @@ internal static class Program
         var start = new ProcessStartInfo
         {
             FileName = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
-            WorkingDirectory = stagingDirectory,
+            // Osaurus can be launched by setup and remain open after the payload is removed.
+            WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             UseShellExecute = false,
         };
         // Let Windows PowerShell build its own module paths when setup is launched from PowerShell 7.
