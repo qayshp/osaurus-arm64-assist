@@ -1,0 +1,23 @@
+# Windows ARM64 installer releases
+
+Download the `*-win-arm64.exe` asset and its companion `.sha256` file from [GitHub Releases](https://github.com/qayshp/osaurus-arm64-assist/releases). The launcher requires native ARM64 Windows and uses the built-in Windows PowerShell. Follow the [installation prerequisites](../README.md#prerequisites) for ARM64 Python, Osaurus, and the hardware runtime. Setup uses the Osaurus CLI to start the app if needed.
+
+The installer is unsigned. To verify the download, compare the hash in the `.sha256` file against the result of the following command, using the filename of the downloaded executable.
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath .\OsaurusArm64Assist-0.1.5-win-arm64.exe
+```
+
+## Build a draft release
+
+1. Update the version in `pyproject.toml` and `src/osaurus_arm64_assist/__init__.py`. Commit the change and wait for the source checks.
+2. Run [Build Windows ARM64 installer](https://github.com/qayshp/osaurus-arm64-assist/actions/workflows/installer.yml) from the intended release branch or tag. It builds on a Windows ARM64 runner, executes the launcher's payload check, and produces an installer and its SHA-256 checksum in the `osaurus-arm64-assist-windows-arm64` artifact.
+3. Verify the workflow run's commit and the downloaded checksum. Attach both files to a GitHub draft release targeting that exact commit. Use an alpha prerelease tag while the helper is experimental. Publish the draft after reviewing the release notes and assets.
+
+Maintainers can build the same package locally with the [.NET SDK pinned for packaging](../packaging/global.json). Use PowerShell 7.4 or newer from the checkout.
+
+```powershell
+.\packaging\Build-Installer.ps1 -OutputDirectory (Join-Path $PWD 'dist/release')
+```
+
+The runner's payload check covers the executable and bundled setup files. Physical Hexagon inference needs a separate test on Snapdragon hardware. See the [benchmark record](benchmarks.md) for hardware results.

@@ -61,6 +61,16 @@ The 16 GB test machine was under severe memory pressure during larger-model and 
 
 ## Quick start with existing models
 
+### Install from GitHub Releases
+
+1. Install native ARM64 Python and Osaurus for Windows.
+2. In [GitHub Releases](https://github.com/qayshp/osaurus-arm64-assist/releases), download and run the `*-win-arm64.exe` asset from the newest release that includes an installer. Setup uses your Windows user account and connects the helper to Osaurus.
+3. In Osaurus, download Raptor Q6_K if needed, then select its entry under **NPU Hybrid**. The tray icon shows when the helper is ready.
+
+The executable bundles the helper source and setup scripts. Setup downloads the pinned runtime and Python dependencies. See the [release build and verification instructions](docs/releases.md) for the installer checksum and build workflow.
+
+### Install from a source checkout
+
 Run these commands in a regular PowerShell terminal. Each script invocation uses `-ExecutionPolicy Bypass` for that new PowerShell process only; it does not change the machine or user execution policy. Keep the source checkout outside the installation directory.
 
 ```powershell

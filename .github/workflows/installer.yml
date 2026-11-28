@@ -1,0 +1,38 @@
+name: Build Windows ARM64 installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: packaging/global.json
+      - name: Build and verify installer
+        shell: pwsh
+        run: |
+          $output = Join-Path $PWD 'dist/release'
+          ./packaging/Build-Installer.ps1 -OutputDirectory $output
+          $installers = @(Get-ChildItem -LiteralPath $output -Filter '*-win-arm64.exe' -File)
+          if ($installers.Count -ne 1) { throw 'Expected exactly one Windows ARM64 installer.' }
+          $installer = $installers[0]
+          & $installer.FullName --verify-payload
+          if ($LASTEXITCODE -ne 0) { throw 'The installer payload smoke test failed.' }
+          $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($installer.Name)" | Set-Content -LiteralPath "$($installer.FullName).sha256" -Encoding ascii
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: osaurus-arm64-assist-windows-arm64
+          path: |
+            dist/release/*-win-arm64.exe
+            dist/release/*-win-arm64.exe.sha256
+          if-no-files-found: error
