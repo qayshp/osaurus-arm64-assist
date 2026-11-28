@@ -72,9 +72,19 @@ if (-not $app.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) { 
 Assert-AssistNoReparsePoints $app
 Remove-Item -LiteralPath $app -Recurse -Force
 New-Item -ItemType Directory -Path $app | Out-Null
-foreach ($name in @('pyproject.toml','requirements.lock','README.md','LICENSE','THIRD_PARTY_NOTICES.md','CONTRIBUTING.md','runtime.lock.json','src','scripts','docs','evidence')) {
+foreach ($name in @('pyproject.toml','requirements.lock','README.md','LICENSE','THIRD_PARTY_NOTICES.md','CONTRIBUTING.md','runtime.lock.json','src','docs')) {
     $item = Join-Path $sourceRoot $name
-    if (Test-Path -LiteralPath $item) { Copy-Item -LiteralPath $item -Destination (Join-Path $root 'app') -Recurse -Force }
+    if (Test-Path -LiteralPath $item) { Copy-Item -LiteralPath $item -Destination $app -Recurse -Force }
+}
+# Keep benchmark data and test runners in the source checkout.
+$installedScripts = Join-Path $app 'scripts'
+New-Item -ItemType Directory -Path $installedScripts | Out-Null
+foreach ($name in @(
+    'Common.ps1', 'Connect-Osaurus.ps1', 'Disable-AutoStart.ps1', 'Disconnect-Osaurus.ps1',
+    'Doctor.ps1', 'Enable-AutoStart.ps1', 'Install-DspPackage.ps1', 'Install.ps1', 'python_probe.py',
+    'Start-AutoStart.ps1', 'Start.ps1', 'Status.ps1', 'Stop-AutoStart.ps1', 'Stop.ps1', 'Uninstall.ps1'
+)) {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $installedScripts -Force
 }
 $venv = Join-Path $root '.venv'
 Assert-AssistPathAncestors $venv
