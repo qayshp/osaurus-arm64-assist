@@ -28,10 +28,21 @@ class TrayMenuTests(unittest.TestCase):
         self.api.DestroyMenu.assert_called_once_with(100)
         self.assertTrue(self.indicator.take_toggle_request())
         self.assertFalse(self.indicator.take_toggle_request())
+        self.assertFalse(self.indicator.take_quit_request())
 
     def test_dismissing_menu_does_not_queue_a_change(self):
         self.api.TrackPopupMenu.return_value = 0
         self.indicator._menu(50, (300, 400))
+        self.assertFalse(self.indicator.take_toggle_request())
+        self.assertFalse(self.indicator.take_quit_request())
+
+    def test_quit_selection_queues_one_request_for_the_watcher(self):
+        self.api.TrackPopupMenu.return_value = tray.QUIT_HELPER
+        self.indicator._menu(50, (300, 400))
+
+        self.api.AppendMenuW.assert_any_call(100, 0, tray.QUIT_HELPER, "Quit Helper")
+        self.assertTrue(self.indicator.take_quit_request())
+        self.assertFalse(self.indicator.take_quit_request())
         self.assertFalse(self.indicator.take_toggle_request())
 
     def test_publish_uses_the_icon_and_tooltip_for_current_state(self):
@@ -41,6 +52,7 @@ class TrayMenuTests(unittest.TestCase):
         for status, icon, label in [
             ("waiting", 101, "Waiting for Osaurus"),
             ("starting", 101, "Starting"),
+            ("stopping", 101, "Stopping"),
             ("ready", 102, "Ready"),
             ("model_loaded", 102, "Ready — model loaded"),
             ("error", 103, "Needs attention"),

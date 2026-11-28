@@ -35,7 +35,7 @@ The watcher starts the main companion server only for the verified app lifetime.
 
 Hover over **NPU Hybrid** in the Windows notification area. Look under the `^` arrow if Windows put it in overflow.
 
-An intact egg means the helper is waiting or starting, a hatchling means it is ready, and a warning triangle means it needs attention. The tooltip gives the more specific status, including whether a model is loaded.
+An intact egg means the helper is waiting, starting, or stopping. A hatchling means it is ready, and a warning triangle means it needs attention. The tooltip gives the more specific status, including whether a model is loaded.
 
 | Status | Meaning |
 |---|---|
@@ -43,9 +43,12 @@ An intact egg means the helper is waiting or starting, a hatchling means it is r
 | Starting | The watcher is starting the server |
 | Ready | The watcher verified the local server. Your first request loads the model |
 | Ready — model loaded | A native companion model has finished loading |
+| Stopping | The watcher is shutting down the helper after a tray quit |
 | Needs attention | The watcher reports a startup, shutdown or app-detection problem. Run the status script below for details |
 
 Right-click the icon and choose **Advanced → Show experimental models** to see the other profiles in Osaurus. The watcher saves that preference for the next sign-in and requests a catalog refresh. Osaurus can cache the picker for about a minute. Reopen the picker after a refresh if its list still shows the old entries. The control changes discovery only. Saved provider-qualified model IDs remain usable, and model settings still come from Osaurus.
+
+Right-click the icon and choose **Quit Helper** to stop the watcher and its managed server and model workers. The helper requests a graceful shutdown first. If it cannot complete the stop, the icon reports **Needs attention** and you can choose **Quit Helper** again. Osaurus stays open and the Startup shortcut and settings are preserved. The helper stays off for the rest of this Windows session unless you run its Startup shortcut or re-enable it with the script below. An enabled Startup shortcut starts the watcher again at the next Windows sign-in.
 
 ## Disable automatic management
 

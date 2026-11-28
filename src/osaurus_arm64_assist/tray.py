@@ -17,15 +17,16 @@ TRAY_EVENT, UPDATE_ICON = 0x8001, 0x8002  # WM_APP messages private to our windo
 NIN_SELECT, NIN_KEYSELECT = 0x400, 0x401
 NIM_ADD, NIM_MODIFY, NIM_DELETE, NIM_SETFOCUS, NIM_SETVERSION = range(5)
 NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_GUID, NIF_SHOWTIP = 1, 2, 4, 0x20, 0x80
-MF_GRAYED, MF_CHECKED, MF_POPUP = 1, 8, 0x10
+MF_GRAYED, MF_CHECKED, MF_POPUP, MF_SEPARATOR = 1, 8, 0x10, 0x800
 TPM_RIGHTBUTTON, TPM_RETURNCMD = 2, 0x100
-TOGGLE_EXPERIMENTS = 1
+TOGGLE_EXPERIMENTS, QUIT_HELPER = 1, 2
 DEFAULT_ICON_ID = uuid.UUID("16ac5eb7-a16c-4673-a8c3-d9cc09ff5aad")
 
 # Stock Windows icons serve as a fallback if custom artwork fails to load.
 STATES = {
     "waiting": ("Waiting for Osaurus", "egg", 32512),
     "starting": ("Starting", "egg", 32512),
+    "stopping": ("Stopping", "egg", 32512),
     "ready": ("Ready", "hatchling", 32516),
     "model_loaded": ("Ready — model loaded", "hatchling", 32516),
     "error": ("Needs attention", "attention", 32515),
@@ -107,7 +108,7 @@ class TrayIndicator:
         self._guid = _Guid.from_buffer_copy(uuid.UUID(str(icon_id or DEFAULT_ICON_ID)).bytes_le)
         self._lock = threading.Lock()
         self._status, self._advanced = "waiting", False
-        self._closed = self._toggle_requested = False
+        self._closed = self._toggle_requested = self._quit_requested = False
         self._window = self._api = None
         self._icons = {}
         self._registered = self._version4 = False
@@ -134,6 +135,12 @@ class TrayIndicator:
         with self._lock:
             requested = self._toggle_requested
             self._toggle_requested = False
+            return requested
+
+    def take_quit_request(self) -> bool:
+        with self._lock:
+            requested = self._quit_requested
+            self._quit_requested = False
             return requested
 
     def close(self):
@@ -192,6 +199,8 @@ class TrayIndicator:
             if not api.AppendMenuW(menu, MF_POPUP, submenu, "Advanced"):
                 return
             submenu = None  # The parent menu now owns it.
+            api.AppendMenuW(menu, MF_SEPARATOR, 0, None)
+            api.AppendMenuW(menu, 0, QUIT_HELPER, "Quit Helper")
             position = _Point()
             if anchor is None or anchor == (-1, -1):
                 if not api.GetCursorPos(C.byref(position)):
@@ -203,9 +212,13 @@ class TrayIndicator:
                                         position.x, position.y, 0, hwnd, None)
             api.PostMessageW(hwnd, 0, 0, 0)  # Dismiss cleanly on subsequent clicks.
             api.Shell_NotifyIconW(NIM_SETFOCUS, C.byref(self._icon_data(hwnd)))
-            if action == TOGGLE_EXPERIMENTS:
-                with self._lock:
-                    self._toggle_requested = not self._closed
+            with self._lock:
+                if self._closed:
+                    return
+                if action == TOGGLE_EXPERIMENTS:
+                    self._toggle_requested = True
+                elif action == QUIT_HELPER:
+                    self._quit_requested = True
         finally:
             self._menu_open = False
             if submenu:

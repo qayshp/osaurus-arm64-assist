@@ -263,6 +263,7 @@ def watch(config_path):
     record = {"product": PRODUCT, "installation_id": installation_id, "instance_id": instance,
               "config_path": str(config_path), **identity}
     previous = None
+    quit_requested = quit_completed = False
     try:
         configuration.atomic_json(state_path, {**record, "status": "starting", "app_state": "unknown",
                                                "app_pids": [], "last_error": None})
@@ -289,15 +290,26 @@ def watch(config_path):
             if not config.get("auto_start", True):
                 break
             try:
-                if indicator and indicator.take_toggle_request():
-                    try:
-                        set_show_experimental_models(config_path, not advanced)
-                        advanced = not advanced
-                        controller.refresh_pending = True
-                        controller.last_refresh = float("-inf")
-                    except OSError as error:
-                        print(f"Tray model-picker preference could not be saved ({type(error).__name__})")
-                update = loop.step(time.monotonic(), config)
+                if indicator and indicator.take_quit_request():
+                    quit_requested = True
+                    indicator.update("stopping", advanced=advanced)
+                    if controller.stop():
+                        quit_completed = True
+                        break
+                    print("Quit Helper could not stop the managed server. Choose Quit Helper again to retry.")
+                if quit_requested:
+                    update = {"status": "stopping", "app_state": "unknown", "app_pids": [],
+                              "last_error": "server_stop_pending"}
+                else:
+                    if indicator and indicator.take_toggle_request():
+                        try:
+                            set_show_experimental_models(config_path, not advanced)
+                            advanced = not advanced
+                            controller.refresh_pending = True
+                            controller.last_refresh = float("-inf")
+                        except OSError as error:
+                            print(f"Tray model-picker preference could not be saved ({type(error).__name__})")
+                    update = loop.step(time.monotonic(), config)
             except Exception:
                 update = {"status": "error", "app_state": "unknown", "app_pids": [],
                           "last_error": "supervision_failed"}
@@ -309,16 +321,21 @@ def watch(config_path):
                 previous = update
             time.sleep(2)
     finally:
-        if indicator:
-            indicator.close()
-        if controller:
-            controller.close()
-        if monitor:
-            monitor.close()
-        current = read_json(state_path)
-        if current and current.get("instance_id") == instance:
-            configuration.atomic_json(state_path, {**record, "status": "stopped", "app_state": "unknown",
-                                                   "app_pids": [], "last_error": None})
-        mutex.close()
-        sys.stdout, sys.stderr = original_stdout, original_stderr
-        log.close()
+        try:
+            if indicator:
+                indicator.close()
+            if controller:
+                controller.close()
+            if monitor:
+                monitor.close()
+            current = read_json(state_path)
+            if current and current.get("instance_id") == instance:
+                if quit_completed:
+                    state_path.unlink(missing_ok=True)
+                else:
+                    configuration.atomic_json(state_path, {**record, "status": "stopped", "app_state": "unknown",
+                                                           "app_pids": [], "last_error": None})
+        finally:
+            mutex.close()
+            sys.stdout, sys.stderr = original_stdout, original_stderr
+            log.close()

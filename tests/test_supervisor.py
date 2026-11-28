@@ -335,6 +335,49 @@ class StateAndWatchTests(unittest.TestCase):
             self.assertEqual((monitor.closed, controller.closed), (1, 1))
             mutex.close.assert_called_once(); sleep.assert_not_called()
 
+    def test_tray_quit_keeps_failed_stop_visible_until_retry_succeeds(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            config_path = root/"config.json"
+            config_content = b'{"auto_start":true}'
+            config_path.write_bytes(config_content)
+            (root/".osaurus-arm64-assist-install.json").write_text(json.dumps({
+                "product": supervisor.PRODUCT, "root": str(root), "installation_id": OWNER}), encoding="utf-8")
+            state_path = root/"state/supervisor.json"
+            monitor = FakeMonitor(sample())
+            controller = FakeController(running=True, stops=(False, True))
+            controller.model_ready = False
+            mutex, indicator = mock.Mock(), mock.Mock(registered=True)
+            indicator.take_quit_request.side_effect = (False, True, False, True)
+            indicator.take_toggle_request.return_value = False
+            states = []
+
+            def snapshot(_):
+                states.append(supervisor.read_json(state_path))
+                self.assertLessEqual(len(states), 3, "watcher should quit after the successful stop")
+
+            fake_os = SimpleNamespace(name="nt", path=os.path, devnull=os.devnull)
+            with mock.patch.object(supervisor, "os", fake_os), \
+                    mock.patch.object(supervisor, "own_identity", return_value={"pid": 123, "creation_filetime": 456, "session_id": 1}), \
+                    mock.patch.object(supervisor, "SingleInstance", return_value=mutex), \
+                    mock.patch.object(supervisor, "AppMonitor", return_value=monitor), \
+                    mock.patch.object(supervisor, "ServerController", return_value=controller), \
+                    mock.patch("osaurus_arm64_assist.tray.TrayIndicator", return_value=indicator), \
+                    mock.patch.object(supervisor.configuration, "load", return_value={"auto_start": True}), \
+                    mock.patch.object(supervisor.time, "sleep", side_effect=snapshot):
+                supervisor.watch(config_path)
+            self.assertEqual([state["status"] for state in states], ["running", "stopping", "stopping"])
+            self.assertEqual(states[1]["last_error"], "server_stop_pending")
+            self.assertEqual(monitor.calls, 1, "failed quit should not go back to automatic startup")
+            self.assertEqual(controller.stop_count, 2)
+            self.assertFalse(controller.is_running)
+            self.assertEqual((monitor.closed, controller.closed), (1, 1))
+            indicator.update.assert_any_call("error", advanced=False)
+            indicator.close.assert_called_once()
+            mutex.close.assert_called_once()
+            self.assertFalse(state_path.exists())
+            self.assertEqual(config_path.read_bytes(), config_content)
+
 
 if __name__ == "__main__":
     unittest.main()
