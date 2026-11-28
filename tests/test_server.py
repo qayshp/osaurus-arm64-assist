@@ -15,6 +15,7 @@ class FakeManager:
     def __init__(self):
         self.config = {
             "api_key": "synthetic-test-only-key-not-a-credential",
+            "models_source": "fixed",
             "models": [{"id": "synthetic-cpu", "mode": "cpu", "context": 2048},
                        {"id": "hidden", "mode": "npu", "enabled": False, "context": 4096}],
         }

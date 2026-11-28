@@ -2,11 +2,14 @@
 import copy
 import http.client
 import json
+from pathlib import Path
+import tempfile
 import threading
 import unittest
 from unittest.mock import patch
 
 from osaurus_arm64_assist.osaurus_proxy import ProxyError
+from osaurus_arm64_assist.catalog import set_show_experimental_models
 from osaurus_arm64_assist.server import AssistServer
 from tests.test_server import FakeManager
 
@@ -20,17 +23,18 @@ class SharedManager(FakeManager):
     def __init__(self):
         super().__init__()
         self.config["models"] = []  # refresh returns the effective immutable view.
+        self.config["models_source"] = "osaurus"
         self.shared_models = SharedSnapshot()
         base = {"id": "shared/Raptor", "mode": "hybrid", "context": 2048, "synced": True,
                 "path": "C:\\private-fixture\\weights.gguf", "settings_source": "osaurus",
                 "_osaurus": {"endpoint": "http://127.0.0.1:1337", "model_id": "Raptor"},
-                "_requested_mode": "auto", "_fallback_reason": None,
+                "_requested_mode": "auto", "_fallback_reason": None, "_catalog_primary": True,
                 "sync": {"applied": ["temperature"], "adapted": ["contextSize"], "unsupported": []},
                 "sampling_defaults": {"temperature": .8, "top_p": .95, "min_p": .05, "top_k": 40,
                                       "seed": 123, "max_completion_tokens": 300},
                 "template_kwargs": {"enable_thinking": False, "preserve_thinking": True}}
         self.models = [base, {**copy.deepcopy(base), "id": "shared/Other", "mode": "osaurus",
-                             "_fallback_reason": "native_compatibility_unverified"}]
+                             "_catalog_primary": False, "_fallback_reason": "native_compatibility_unverified"}]
         self.refreshes = 0
         self.context_failure = False
         self.after_output_failure = False
@@ -126,16 +130,37 @@ class ServerSyncTests(unittest.TestCase):
     def test_model_list_uses_effective_config_and_sync_status_has_no_paths(self):
         status, models = self.get("/v1/models")
         self.assertEqual(status, 200)
-        self.assertEqual([m["id"] for m in models["data"]], ["shared/Raptor", "shared/Other"])
+        self.assertEqual([m["id"] for m in models["data"]], ["shared/Raptor"])
         self.assertEqual(models["data"][0]["assist"]["settings_source"], "osaurus")
         self.assertEqual(self.get("/sync", False)[0], 401)
         status, sync = self.get("/sync")
         self.assertEqual(status, 200)
         self.assertEqual(sync["model_sync"]["status"], "live")
+        self.assertEqual([m["id"] for m in sync["models"]], ["shared/Raptor", "shared/Other"])
         self.assertEqual(sync["models"][0]["mode"], "hybrid")
         raw = json.dumps(sync)
         for private in ("private-fixture", "weights.gguf", "127.0.0.1", self.manager.config["api_key"]):
             self.assertNotIn(private, raw)
+
+    def test_picker_keeps_one_raptor_entry_and_hidden_saved_ids_still_route(self):
+        raptor = self.manager.models[0]
+        self.manager.models += [
+            {**raptor, "id": "raptor-hybrid", "_requested_mode": "hybrid"},
+            {**raptor, "id": "raptor-npu", "_catalog_primary": False, "mode": "npu"},
+            {**raptor, "id": "disabled", "enabled": False},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            self.manager.config_path = Path(directory) / "config.json"
+            self.assertEqual([m["id"] for m in self.get("/v1/models")[1]["data"]], ["raptor-hybrid"])
+            for identifier in ("shared/Raptor", "shared/Other", "raptor-npu"):
+                response, data = self.post({"model": identifier})
+                self.assertEqual(response.status, 200, data)
+
+            set_show_experimental_models(self.manager.config_path, True)
+            self.assertEqual([m["id"] for m in self.get("/v1/models")[1]["data"]],
+                             ["raptor-hybrid", "shared/Raptor", "shared/Other", "raptor-npu"])
+            set_show_experimental_models(self.manager.config_path, False)
+            self.assertEqual([m["id"] for m in self.get("/v1/models")[1]["data"]], ["raptor-hybrid"])
 
     def test_health_reads_only_cheap_snapshot(self):
         status, health = self.get("/health", False)

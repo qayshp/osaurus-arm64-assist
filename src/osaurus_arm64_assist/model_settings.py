@@ -326,6 +326,7 @@ def build_profile(entry, settings, resolved, runtime, path, *, identifier=None, 
         "repack": repack, "flash_attention": flash, "power_mode": "balanced",
         "sampling_defaults": sampling, "template_kwargs": template,
         "_osaurus": {"model_id": entry["id"]}, "_requested_mode": requested,
+        "_catalog_primary": known_spark and selected == "hybrid",
         "_fallback_reason": None, "execution_verified": False}
     if profile["microbatch"] > profile["batch"]:
         fallback("invalid_batch_configuration", "uBatchSize")

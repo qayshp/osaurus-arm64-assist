@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import uuid
 
 from . import __version__
+from .catalog import picker_profiles, show_experimental_models
 from .lifecycle import Manager, MemoryPressure, WorkerFailure, memory_status
 from .osaurus_proxy import ProxyError, proxy_events
 from .protocol import normalize_request
@@ -161,6 +162,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {"service": "osaurus-arm64-assist", "status": "ok", "version": __version__,
                     "pid": os.getpid(), "instance_id": self.server.instance_id,
                     "model_loaded": loaded, "active_model": manager.active_profile if loaded else None,
+                    "model_ready": loaded and bool(getattr(manager, "ready", None)),
                     "worker_job_attached": bool(manager.job and manager.job.handle),
                     "idle_policy": manager.idle_policy.snapshot() if getattr(manager, "idle_policy", None) else None,
                     "model_sync": sync_snapshot(manager),
@@ -170,12 +172,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.error(401, "A valid companion API key is required", "authentication_error"); return
             config = manager.refresh()
             if path == "/v1/models":
+                listed = picker_profiles(config, advanced=show_experimental_models(getattr(manager, "config_path", None)))
                 self.send_json(200, {"object": "list", "data": [
                     {"id": model["id"], "object": "model", "created": 0, "owned_by": "osaurus-arm64-assist",
                      "context_length": model.get("context", 2048), "max_model_len": model.get("context", 2048),
                      "assist": {"mode": model["mode"], "experimental": True, "modalities": ["text"],
                                 "synced": model.get("synced", False), "settings_source": model.get("settings_source", "fixed")}}
-                    for model in config["models"] if model.get("enabled", True)]})
+                    for model in listed]})
             elif path == "/sync":
                 self.send_json(200, {"model_sync": sync_snapshot(manager), "models": [public_profile(model)
                     for model in config["models"] if model.get("enabled", True)]})

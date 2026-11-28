@@ -80,10 +80,9 @@ $provider = @($after.providers | Where-Object {$_.name -ieq $ProviderName})
 if ($provider.Count -ne 1) { throw 'Provider was not present after apply; inspect Osaurus before retrying.' }
 Assert-AssistOwnedProvider $provider[0] ([pscustomobject]$registration)
 try {
-    # Automatic profiles are intentionally absent from config.json. Discover
-    # their IDs from the authenticated companion endpoint when available.
-    $companionModels = Invoke-AssistLocalJson -Url ($baseUrl + '/models') -ApiKey ([string]$config.api_key) -TimeoutSec 10
-    $registration['model_ids'] = @($companionModels.data | ForEach-Object {$_.id})
+    # Keep ownership records for hidden profiles as well as picker entries.
+    $companionModels = Invoke-AssistLocalJson -Url ($baseUrl -replace '/v1$', '/sync') -ApiKey ([string]$config.api_key) -TimeoutSec 10
+    $registration['model_ids'] = @($companionModels.models | ForEach-Object {$_.id})
     $models = Invoke-AssistLocalJson -Url ($OsaurusUrl.TrimEnd('/') + '/v1/models') -TimeoutSec 10
     $owners = @($models.data | Where-Object {$_.id -in $registration.model_ids -and $_.owned_by -like 'prov-*'} | Select-Object -ExpandProperty owned_by -Unique)
     if ($owners.Count -eq 1) { $registration['provider_id']=$owners[0] }

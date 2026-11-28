@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import uuid
 
 from . import config as configuration
+from .catalog import set_show_experimental_models, show_experimental_models
 from .idle_policy import discover_endpoint
 from .windows_process import AppMonitor, SingleInstance, own_identity
 
@@ -36,6 +37,7 @@ class ServerController:
         self.pending = None
         self.refresh_pending = False
         self.observed_instance = None
+        self.model_ready = False
         self.last_refresh = float("-inf")
         self.log = (self.root / "logs" / "supervisor-commands.log").open("a", encoding="utf-8")
 
@@ -80,6 +82,7 @@ class ServerController:
             connection.close()
 
     def running(self):
+        self.model_ready = False
         value = self._state()
         if not value:
             return False
@@ -94,6 +97,8 @@ class ServerController:
         if running and self.observed_instance != value["instance_id"]:
             self.observed_instance = value["instance_id"]
             self.refresh_pending = True
+        if running:
+            self.model_ready = health.get("model_ready") is True
         return running
 
     def _run(self, name, arguments):
@@ -161,13 +166,14 @@ class ServerController:
 
 class LifecycleSupervisor:
     """Small state machine; unknown detection preserves the existing server."""
-    def __init__(self, monitor, controller, *, grace_seconds=3, retry_seconds=15):
+    def __init__(self, monitor, controller, *, grace_seconds=3, retry_seconds=15, on_start=None):
         self.monitor, self.controller = monitor, controller
         self.grace_seconds, self.retry_seconds = grace_seconds, retry_seconds
         self.absent_since = None
         self.last_attempt = float("-inf")
         self.last_error = None
         self.present_signature = None
+        self.on_start = on_start
 
     def step(self, now, config):
         observed = self.monitor.sample()
@@ -189,6 +195,8 @@ class LifecycleSupervisor:
             if now - self.last_attempt < self.retry_seconds:
                 return {**result, "status": "retry_wait", "last_error": self.last_error}
             self.last_attempt = now
+            if self.on_start:
+                self.on_start()
             if self.controller.start():
                 self.last_error = None
                 self.controller.refresh_discovery(config, now)
@@ -211,6 +219,18 @@ class LifecycleSupervisor:
             self.last_attempt = float("-inf")
             return result
         return {**result, "status": "stopping", "last_error": "server_stop_pending"}
+
+
+def update_indicator(indicator, status, model_ready, advanced):
+    if status == "running":
+        state = "model_loaded" if model_ready else "ready"
+    elif status in ("retry_wait", "detection_unknown", "error", "stopping"):
+        state = "error"
+    elif status in ("starting", "rechecking"):
+        state = "starting"
+    else:
+        state = "waiting"
+    indicator.update(state, advanced=advanced)
 
 
 def watch(config_path):
@@ -237,7 +257,7 @@ def watch(config_path):
     log = (root / "logs" / "supervisor.log").open("a", encoding="utf-8", buffering=1)
     original_stdout, original_stderr = sys.stdout, sys.stderr
     sys.stdout = sys.stderr = log
-    monitor = controller = None
+    monitor = controller = indicator = None
     state_path = root / "state" / "supervisor.json"
     stop_path = root / "state" / "supervisor-stop.json"
     record = {"product": PRODUCT, "installation_id": installation_id, "instance_id": instance,
@@ -249,7 +269,18 @@ def watch(config_path):
         (root / "logs").mkdir(exist_ok=True)
         monitor = AppMonitor()
         controller = ServerController(root, installation_id)
-        loop = LifecycleSupervisor(monitor, controller)
+        try:
+            from .tray import TrayIndicator
+            indicator = TrayIndicator(icon_id=installation_id)
+        except (OSError, RuntimeError) as error:
+            print(f"Tray unavailable ({type(error).__name__})")
+        advanced = show_experimental_models(config_path)
+
+        def on_start():
+            if indicator:
+                update_indicator(indicator, "starting", False, advanced)
+
+        loop = LifecycleSupervisor(monitor, controller, on_start=on_start)
         while True:
             request = read_json(stop_path)
             if request and request.get("instance_id") == instance:
@@ -258,15 +289,28 @@ def watch(config_path):
             if not config.get("auto_start", True):
                 break
             try:
+                if indicator and indicator.take_toggle_request():
+                    try:
+                        set_show_experimental_models(config_path, not advanced)
+                        advanced = not advanced
+                        controller.refresh_pending = True
+                        controller.last_refresh = float("-inf")
+                    except OSError as error:
+                        print(f"Tray model-picker preference could not be saved ({type(error).__name__})")
                 update = loop.step(time.monotonic(), config)
             except Exception:
                 update = {"status": "error", "app_state": "unknown", "app_pids": [],
                           "last_error": "supervision_failed"}
+            if indicator:
+                update_indicator(indicator, update["status"], controller.model_ready, advanced)
+            update.update(show_experimental_models=advanced, tray_registered=bool(indicator and indicator.registered))
             if update != previous:
                 configuration.atomic_json(state_path, {**record, **update})
                 previous = update
             time.sleep(2)
     finally:
+        if indicator:
+            indicator.close()
         if controller:
             controller.close()
         if monitor:

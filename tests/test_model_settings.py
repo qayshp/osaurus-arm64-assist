@@ -42,6 +42,13 @@ def profile(e=None, s=None, r=None, runtime=None, **options):
 
 
 class ModelSettingsTests(unittest.TestCase):
+    def test_recommended_raptor_remains_visible_if_osaurus_settings_require_fallback(self):
+        value = profile(s=settings({"contextSize": 32768}))
+        self.assertEqual(value["mode"], "osaurus")
+        self.assertTrue(value["_catalog_primary"])
+        self.assertFalse(profile(mode="npu")["_catalog_primary"])
+        self.assertFalse(profile(e=entry(architecture="qwen35moe", quantization="Q4_K_M"))["_catalog_primary"])
+
     def test_known_raptor_uses_backend_auto_context_and_model_sampling_without_io(self):
         inputs = (entry(), settings(), resolved(), {"localContextSize": None, "localGpuLayers": None})
         before = copy.deepcopy(inputs)

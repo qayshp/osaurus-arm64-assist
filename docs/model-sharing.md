@@ -4,7 +4,9 @@
 
 ## Everyday use
 
-Download a local model or change its settings in Osaurus. About every five seconds, the companion refreshes the completed local inventory and resolved settings, then updates its provider entries. Select the companion entry in Osaurus to use that route. The original model remains available through Osaurus's own engine. No per-model companion registration or second weight copy is required in the default mode.
+Download Raptor Q6_K or change its settings in Osaurus. About every five seconds, the companion refreshes the completed local inventory and resolved settings. The default **NPU Hybrid** picker shows one Hybrid entry per eligible Raptor download, preferring the existing `raptor-hybrid` alias where available. Other profiles are discoverable when **Advanced → Show experimental models** is enabled in the [tray menu](automatic-lifecycle.md#tray-status-and-advanced-models). The original models remain available in Osaurus.
+
+The picker preference only filters discovery. Existing provider-qualified model IDs remain valid for saved chats, agents and API requests. Explicit fixed-catalog installations continue to list the profiles they configured. Authenticated `/sync` and the `models list` command show the full configured inventory.
 
 This is a read-only integration with the source inventory/settings. The companion does not rewrite your source model preferences, infer settings by executing generated command lines, or download weights itself. Existing manual aliases can retain their IDs while following the matching source model. Optional fixed aliases are described below.
 

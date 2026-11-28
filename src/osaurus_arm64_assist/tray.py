@@ -1,0 +1,269 @@
+"""Optional, in-process notification-area UI for the Windows watcher."""
+
+import ctypes as C
+import os
+import threading
+import uuid
+
+
+UINT, BOOL, HANDLE = C.c_uint32, C.c_int32, C.c_void_p
+WPARAM, LPARAM = C.c_size_t, C.c_ssize_t
+WNDPROC = getattr(C, "WINFUNCTYPE", C.CFUNCTYPE)(LPARAM, HANDLE, UINT, WPARAM, LPARAM)
+
+WM_CLOSE, WM_CONTEXTMENU, WM_RBUTTONUP, WM_LBUTTONUP = 0x10, 0x7B, 0x205, 0x202
+TRAY_EVENT, UPDATE_ICON = 0x8001, 0x8002  # WM_APP messages private to our window.
+NIN_SELECT, NIN_KEYSELECT = 0x400, 0x401
+NIM_ADD, NIM_MODIFY, NIM_DELETE, NIM_SETFOCUS, NIM_SETVERSION = range(5)
+NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_GUID, NIF_SHOWTIP = 1, 2, 4, 0x20, 0x80
+MF_GRAYED, MF_CHECKED, MF_POPUP = 1, 8, 0x10
+TPM_RIGHTBUTTON, TPM_RETURNCMD = 2, 0x100
+TOGGLE_EXPERIMENTS = 1
+DEFAULT_ICON_ID = uuid.UUID("16ac5eb7-a16c-4673-a8c3-d9cc09ff5aad")
+
+# Shared Windows stock icons require no packaged icon resources.
+STATES = {
+    "waiting": ("Waiting for Osaurus", 32512),
+    "starting": ("Starting", 32512),
+    "ready": ("Ready", 32516),
+    "model_loaded": ("Ready — model loaded", 32516),
+    "error": ("Needs attention", 32515),
+}
+
+
+class _Point(C.Structure):
+    _fields_ = [("x", C.c_int32), ("y", C.c_int32)]
+
+
+class _Message(C.Structure):
+    _fields_ = [("hwnd", HANDLE), ("message", UINT), ("wParam", WPARAM), ("lParam", LPARAM),
+                ("time", UINT), ("pt", _Point), ("lPrivate", UINT)]
+
+
+class _WindowClass(C.Structure):
+    _fields_ = [("style", UINT), ("lpfnWndProc", WNDPROC), ("cbClsExtra", C.c_int), ("cbWndExtra", C.c_int),
+                ("hInstance", HANDLE), ("hIcon", HANDLE), ("hCursor", HANDLE), ("hbrBackground", HANDLE),
+                ("lpszMenuName", C.c_wchar_p), ("lpszClassName", C.c_wchar_p)]
+
+
+class _Guid(C.Structure):
+    _fields_ = [("data1", UINT), ("data2", C.c_uint16), ("data3", C.c_uint16), ("data4", C.c_ubyte * 8)]
+
+
+class _NotifyIconData(C.Structure):
+    _fields_ = [("cbSize", UINT), ("hWnd", HANDLE), ("uID", UINT), ("uFlags", UINT),
+                ("uCallbackMessage", UINT), ("hIcon", HANDLE), ("szTip", C.c_wchar * 128),
+                ("dwState", UINT), ("dwStateMask", UINT), ("szInfo", C.c_wchar * 256),
+                ("uVersion", UINT), ("szInfoTitle", C.c_wchar * 64), ("dwInfoFlags", UINT),
+                ("guidItem", _Guid), ("hBalloonIcon", HANDLE)]
+
+
+class _WindowsApi:
+    def __init__(self):
+        user = C.WinDLL("user32", use_last_error=True)
+        kernel = C.WinDLL("kernel32", use_last_error=True)
+        shell = C.WinDLL("shell32", use_last_error=True)
+        word = C.c_wchar_p
+        for library, name, result, args in (
+            (kernel, "GetModuleHandleW", HANDLE, [word]),
+            (user, "RegisterClassW", C.c_uint16, [C.POINTER(_WindowClass)]),
+            (user, "UnregisterClassW", BOOL, [word, HANDLE]),
+            (user, "RegisterWindowMessageW", UINT, [word]),
+            (user, "CreateWindowExW", HANDLE, [UINT, word, word, UINT, C.c_int, C.c_int, C.c_int, C.c_int,
+                                              HANDLE, HANDLE, HANDLE, C.c_void_p]),
+            (user, "DestroyWindow", BOOL, [HANDLE]),
+            (user, "DefWindowProcW", LPARAM, [HANDLE, UINT, WPARAM, LPARAM]),
+            (user, "PostMessageW", BOOL, [HANDLE, UINT, WPARAM, LPARAM]),
+            (user, "PostQuitMessage", None, [C.c_int]),
+            (user, "GetMessageW", BOOL, [C.POINTER(_Message), HANDLE, UINT, UINT]),
+            (user, "TranslateMessage", BOOL, [C.POINTER(_Message)]),
+            (user, "DispatchMessageW", LPARAM, [C.POINTER(_Message)]),
+            (user, "LoadIconW", HANDLE, [HANDLE, C.c_void_p]),
+            (user, "GetCursorPos", BOOL, [C.POINTER(_Point)]),
+            (user, "CreatePopupMenu", HANDLE, []),
+            (user, "AppendMenuW", BOOL, [HANDLE, UINT, WPARAM, word]),
+            (user, "SetForegroundWindow", BOOL, [HANDLE]),
+            (user, "TrackPopupMenu", BOOL, [HANDLE, UINT, C.c_int, C.c_int, C.c_int, HANDLE, C.c_void_p]),
+            (user, "EndMenu", BOOL, []),
+            (user, "DestroyMenu", BOOL, [HANDLE]),
+            (shell, "Shell_NotifyIconW", BOOL, [UINT, C.POINTER(_NotifyIconData)]),
+        ):
+            function = getattr(library, name)
+            function.restype, function.argtypes = result, args
+            setattr(self, name, function)
+
+
+class TrayIndicator:
+    """Run the window's message pump in a thread, without a separate process.
+
+    Status values are the keys of STATES. The caller owns policy and applies
+    queued changes on its own thread. Explorer may place the icon in overflow.
+    """
+
+    def __init__(self, *, icon_id=None):
+        self._guid = _Guid.from_buffer_copy(uuid.UUID(str(icon_id or DEFAULT_ICON_ID)).bytes_le)
+        self._lock = threading.Lock()
+        self._status, self._advanced = "waiting", False
+        self._closed = self._toggle_requested = False
+        self._window = self._api = None
+        self._registered = self._version4 = False
+        self._menu_open = False
+        self._thread = None
+        if os.name == "nt":
+            self._thread = threading.Thread(target=self._run, name="NPU Hybrid tray", daemon=True)
+            self._thread.start()
+
+    @property
+    def registered(self):
+        """Whether Explorer accepted the icon, independent of overflow placement."""
+        with self._lock:
+            return self._registered
+
+    def update(self, status: str, *, advanced: bool):
+        with self._lock:
+            changed = (status, advanced) != (self._status, self._advanced)
+            self._status, self._advanced = status, advanced
+            if not self._closed and self._window and (changed or not self._registered):
+                self._api.PostMessageW(self._window, UPDATE_ICON, 0, 0)
+
+    def take_toggle_request(self) -> bool:
+        with self._lock:
+            requested = self._toggle_requested
+            self._toggle_requested = False
+            return requested
+
+    def close(self):
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            if self._window:
+                self._api.PostMessageW(self._window, WM_CLOSE, 0, 0)
+        if self._thread:
+            self._thread.join(timeout=1)
+
+    def _icon_data(self, hwnd):
+        data = _NotifyIconData()
+        data.cbSize, data.hWnd, data.uID = C.sizeof(data), hwnd, 1
+        data.uFlags, data.guidItem = NIF_GUID, self._guid
+        return data
+
+    def _publish(self, hwnd):
+        with self._lock:
+            label, icon = STATES.get(self._status, STATES["error"])
+            registered = self._registered
+        data = self._icon_data(hwnd)
+        data.uFlags |= NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP
+        data.uCallbackMessage = TRAY_EVENT
+        data.hIcon = self._api.LoadIconW(None, icon)
+        data.szTip = f"NPU Hybrid — {label}"
+        notify = self._api.Shell_NotifyIconW
+        if registered and notify(NIM_MODIFY, C.byref(data)):
+            return
+        added = bool(notify(NIM_ADD, C.byref(data)))
+        data.uVersion = 4  # NOTIFYICON_VERSION_4
+        self._version4 = added and bool(notify(NIM_SETVERSION, C.byref(data)))
+        with self._lock:
+            self._registered = added
+
+    def _menu(self, hwnd, anchor):
+        if self._menu_open:
+            return
+        with self._lock:
+            label = STATES.get(self._status, STATES["error"])[0]
+            advanced = self._advanced
+        api = self._api
+        menu = api.CreatePopupMenu()
+        if not menu:
+            return
+        submenu = None
+        self._menu_open = True
+        try:
+            submenu = api.CreatePopupMenu()
+            if not submenu:
+                return
+            api.AppendMenuW(menu, MF_GRAYED, 0, f"NPU Hybrid — {label}")
+            api.AppendMenuW(submenu, MF_CHECKED if advanced else 0, TOGGLE_EXPERIMENTS,
+                            "Show experimental models")
+            if not api.AppendMenuW(menu, MF_POPUP, submenu, "Advanced"):
+                return
+            submenu = None  # The parent menu now owns it.
+            position = _Point()
+            if anchor is None or anchor == (-1, -1):
+                if not api.GetCursorPos(C.byref(position)):
+                    return
+            else:
+                position.x, position.y = anchor
+            api.SetForegroundWindow(hwnd)
+            action = api.TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD,
+                                        position.x, position.y, 0, hwnd, None)
+            api.PostMessageW(hwnd, 0, 0, 0)  # Dismiss cleanly on subsequent clicks.
+            api.Shell_NotifyIconW(NIM_SETFOCUS, C.byref(self._icon_data(hwnd)))
+            if action == TOGGLE_EXPERIMENTS:
+                with self._lock:
+                    self._toggle_requested = not self._closed
+        finally:
+            self._menu_open = False
+            if submenu:
+                api.DestroyMenu(submenu)
+            api.DestroyMenu(menu)
+
+    def _run(self):
+        hwnd = registered_class = None
+        try:
+            api = self._api = _WindowsApi()
+            taskbar_created = api.RegisterWindowMessageW("TaskbarCreated")
+            instance = api.GetModuleHandleW(None)
+            class_name = f"OsaurusArm64Assist.Tray.{uuid.uuid4()}"
+
+            @WNDPROC
+            def dispatch(window, message, wparam, lparam):
+                if message == WM_CLOSE:
+                    if self._menu_open:
+                        api.EndMenu()
+                    api.PostQuitMessage(0)
+                elif taskbar_created and message == taskbar_created:
+                    with self._lock:
+                        self._registered = False
+                    self._publish(window)
+                elif message == UPDATE_ICON:
+                    self._publish(window)
+                elif message == TRAY_EVENT:
+                    event = lparam & 0xffff
+                    if self._version4:
+                        if (lparam >> 16) & 0xffff == 1 and event in (WM_CONTEXTMENU, NIN_SELECT, NIN_KEYSELECT):
+                            self._menu(window, (C.c_int16(wparam).value, C.c_int16(wparam >> 16).value))
+                    elif wparam == 1 and event in (WM_RBUTTONUP, WM_LBUTTONUP):
+                        self._menu(window, None)
+                else:
+                    return api.DefWindowProcW(window, message, wparam, lparam)
+                return 0
+
+            window_class = _WindowClass(lpfnWndProc=dispatch, hInstance=instance, lpszClassName=class_name)
+            registered_class = api.RegisterClassW(C.byref(window_class))
+            if not registered_class:
+                return
+            # A hidden top-level window can receive the TaskbarCreated broadcast.
+            hwnd = api.CreateWindowExW(0, class_name, "NPU Hybrid", 0, 0, 0, 0, 0, None, None, instance, None)
+            if not hwnd:
+                return
+            with self._lock:
+                if self._closed:
+                    return
+                self._window = hwnd
+            self._publish(hwnd)
+            message = _Message()
+            while api.GetMessageW(C.byref(message), None, 0, 0) > 0:
+                api.TranslateMessage(C.byref(message))
+                api.DispatchMessageW(C.byref(message))
+        except (AttributeError, OSError, ValueError):
+            # Explorer/UI availability is independent of provider readiness.
+            return
+        finally:
+            with self._lock:
+                self._window = None
+                self._registered = False
+            if hwnd:
+                api.Shell_NotifyIconW(NIM_DELETE, C.byref(self._icon_data(hwnd)))
+                api.DestroyWindow(hwnd)
+            if registered_class:
+                api.UnregisterClassW(class_name, instance)

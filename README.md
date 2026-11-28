@@ -1,16 +1,16 @@
 # Osaurus ARM64 Assist
 
-An experimental community companion for selecting CPU, Adreno GPU and Qualcomm Hexagon NPU inference profiles in Osaurus on Windows ARM64.
+An experimental community companion for running Raptor Hybrid in Osaurus on Snapdragon Windows ARM64. Hybrid processes the prompt on the Qualcomm Hexagon NPU and generates the continuation on the CPU.
 
 **Alpha software.** Acceleration experiments were performed on one Surface Laptop 7 with a Snapdragon X Plus, Hexagon v73 and 16 GB of RAM. Historical comparisons used 2048 context; newer Raptor hybrid tests cover 4K, 8K and 16K. This is a Snapdragon/Hexagon project; Intel and AMD NPUs are unsupported. Other Snapdragon generations and model architectures need their own validation. It is not an official Osaurus, Qualcomm, Microsoft or llama.cpp component.
 
-The companion exposes the **NPU Hybrid** provider in Osaurus. It automatically follows completed local models and supported settings. **0.1.4** adds Raptor hybrid Auto 8K and explicit 16K contexts with a memory-conscious loading policy. Download or configure a model in Osaurus, then select its companion entry; no per-model registration or second weight copy is required. Other chat models, or preferences the companion cannot honor, use Osaurus's original engine with the actual route reported. Embedding, speech, adapter and projector assets are excluded from this text-chat catalog.
+Download Raptor Q6_K in Osaurus and select its entry under **NPU Hybrid**. The companion uses that download and follows supported Osaurus settings, including Auto 8K, explicit contexts up to 16K, and idle unload. Experimental profiles are available from the companion's **Advanced** tray menu. Existing chats and agents can keep using their saved provider and model IDs. If a request needs settings the companion cannot honor, it delegates to Osaurus's original engine and reports the actual route.
 
 This repository contains source, setup scripts and sanitized experimental evidence; it contains no model weights or native runtime binaries. See [model and settings sharing](docs/model-sharing.md) for compatibility, context, offline behavior and fixed benchmark profiles. The [new live acceptance receipts](docs/companion-acceptance.md#automatic-model-and-settings-acceptance) include working inference, settings changes and failed short-budget Qwen answer checks. The [release listing](https://github.com/qayshp/osaurus-arm64-assist/releases) identifies published builds.
 
 **Windows version check, November 18, 2026:** companion 0.1.4 passed seven Raptor Auto 8K hybrid checks directly and the same seven through **Osaurus for Windows 1.0.4.0**. Fresh companion metrics confirmed the routed requests used hybrid execution without a stock-engine fallback. This verifies the tested path on this laptop; historical CPU/GPU/NPU timing tables retain their original application/runtime versions. See [Windows 1.0.4 compatibility](docs/osaurus-1.0.4-compatibility.md) for the receipt, routing/metrics details, new Pi RPC agent support and the separate installed InferSSD retest.
 
-Companion 0.1.2 adds automatic lifecycle management: the normal installer enables a small hidden watcher for your Windows sign-in. It starts the companion server when you open the official Store version of Osaurus and stops it after Osaurus actually quits. Closing to the tray keeps Osaurus running. Models still load only when you request inference, and their idle interval follows your existing Osaurus setting.
+The installer enables a small watcher at Windows sign-in. It starts the companion server when you open the Store version of Osaurus and stops it after Osaurus quits. The **NPU Hybrid** tray icon reports when the server is ready. A model loads when you request inference.
 
 ## Why offer assistance?
 
@@ -68,7 +68,7 @@ git clone https://github.com/qayshp/osaurus-arm64-assist.git
 Set-Location .\osaurus-arm64-assist
 
 $AssistRoot = Join-Path $env:LOCALAPPDATA 'OsaurusArm64Assist'
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install.ps1 -RootPath $AssistRoot
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install.ps1 -RootPath $AssistRoot -ConnectOsaurus
 
 $AssistPython = Join-Path $AssistRoot '.venv\Scripts\python.exe'
 $AssistConfig = Join-Path $AssistRoot 'config.json'
@@ -76,12 +76,9 @@ $AssistConfig = Join-Path $AssistRoot 'config.json'
 
 The installer creates a private Python environment and installation-specific API key, obtains the pinned official GenieX archive, and verifies the archive and native-file hashes. Starting with 0.1.2, fresh setup also enables a new, owned shortcut in your **per-user Windows Startup folder**, launching the hidden lifecycle watcher at sign-in. It preserves your existing Osaurus shortcuts and Osaurus startup preference; updates respect a watcher entry you disabled in Windows Startup Apps. This user-level setup needs no administrator access; model downloads, driver provisioning and Windows power settings remain separate. If Python detection fails, rerun `Install.ps1` with `-PythonPath` pointing to your native ARM64 `python.exe`. Advanced manual-only installations can use `-NoAutoStart`.
 
-Open Osaurus and keep it running during initial connection. Completed chat models already in Osaurus appear automatically after the next refresh, normally within about five seconds. Download future models and change their preferences in Osaurus. A model is not loaded merely because it appears in the companion catalog.
+Open Osaurus normally. Look for **NPU Hybrid** in the Windows notification area, including under the `^` overflow arrow. When its tooltip says **Ready**, select the Raptor entry under **NPU Hybrid** in Osaurus. Change context, sampling and other model preferences in Osaurus. See the [tray and Advanced controls](docs/automatic-lifecycle.md#tray-status-and-advanced-models).
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start.ps1 -RootPath $AssistRoot
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Connect-Osaurus.ps1 -RootPath $AssistRoot
-& $AssistPython -m osaurus_arm64_assist models list --config $AssistConfig
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Status.ps1 -RootPath $AssistRoot -Json
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Doctor.ps1 -RootPath $AssistRoot -Json
 ```
@@ -107,7 +104,7 @@ For **Raptor Q6_K hybrid**, context Auto now means **8192**, with explicit sourc
 
 ## Optional fixed benchmark profiles
 
-For reproducible CPU/GPU/NPU comparisons, deliberately register fixed aliases that do not follow later Osaurus settings edits. These examples reuse the tested Raptor file and do not copy weights. Use the exact `osaurus_model` filename stem printed by `models discover`; duplicate stems are rejected, so use `--path` or `--models-dir` to disambiguate.
+For reproducible CPU/GPU/NPU comparisons, deliberately register fixed aliases that do not follow later Osaurus settings edits. Enable **Advanced → Show experimental models** if selecting them in Osaurus. These examples reuse the tested Raptor file without copying weights. Use the exact `osaurus_model` filename stem printed by `models discover`. Use `--path` or `--models-dir` to disambiguate duplicate stems.
 
 ```powershell
 & $AssistPython -m osaurus_arm64_assist models add --config $AssistConfig --id raptor/cpu --mode cpu --osaurus-model Raptor-0.7-4B-Q6_K --settings-source fixed --context 2048 --threads 6 --batch-threads 10 --batch 512 --microbatch 512 --repack
@@ -185,7 +182,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Uninstall.ps1 
 - [Benchmark tables](docs/benchmarks.md): favorable and unfavorable CPU/GPU/NPU results, startup/RAM costs and failed full-NPU attempts.
 - [Workloads and timing methodology](docs/methodology.md): the exact synthetic Project Harbor document/questions, input/output token counts, caching differences and additive stage definitions.
 - [Curated experiment history](docs/experiment-history.md): original PR startup failure, official Windows/Surface update versus driver/runtime distinctions, and the progression from Qwen to Raptor and Ornith.
-- [Machine-readable evidence](evidence/README.md): sanitized request/output records, CSV timing rows and a checksummed manifest; no raw chat history, local configuration, credentials or model weights.
+- The repository keeps the [machine-readable evidence](https://github.com/qayshp/osaurus-arm64-assist/tree/main/evidence) and developer test runners. They are available from GitHub without installing them with the helper.
 - [Support boundary](docs/support-and-troubleshooting.md): tested architectures, mapping/commit failures, provisioning and memory limitations.
 - [Idle policy](docs/idle-policy.md): automatic Osaurus preference following, cached/offline behavior and status diagnostics.
 - [Automatic lifecycle](docs/automatic-lifecycle.md): the owned login shortcut, app/tray/quit behavior and manual controls.

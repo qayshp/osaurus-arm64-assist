@@ -75,6 +75,29 @@ class LifecycleStateMachineTests(unittest.TestCase):
         self.assertEqual(controller.refreshes, [({}, 0), ({}, 2)])
         self.assertEqual(controller.stop_count, 0)
 
+    def test_start_indicator_fires_only_when_start_is_attempted(self):
+        monitor = FakeMonitor(sample("absent"), sample("present"))
+        controller = FakeController(starts=(False, True))
+        signal = mock.Mock()
+        loop = supervisor.LifecycleSupervisor(monitor, controller, on_start=signal)
+        loop.step(0, {})
+        signal.assert_not_called()
+        loop.step(2, {})
+        loop.step(4, {})
+        signal.assert_called_once()
+        loop.step(17, {})
+        self.assertEqual(signal.call_count, 2)
+
+    def test_tray_distinguishes_listener_readiness_from_model_readiness(self):
+        icon = mock.Mock()
+        for status, model_ready, expected in (
+            ("waiting", False, "waiting"), ("starting", False, "starting"),
+            ("running", False, "ready"), ("running", True, "model_loaded"),
+            ("retry_wait", False, "error"),
+        ):
+            supervisor.update_indicator(icon, status, model_ready, True)
+            icon.update.assert_called_with(expected, advanced=True)
+
     def test_absence_never_starts_and_needs_grace_plus_fresh_confirmation_to_stop(self):
         loop, monitor, controller = self.loop(sample("absent"), controller=FakeController(running=True))
         self.assertEqual(loop.step(0, {})["status"], "exit_grace")
@@ -186,6 +209,18 @@ class ControllerOwnershipTests(unittest.TestCase):
         self.write_state(identity={"pid": 1}); self.get.return_value = self.health(pid=True)
         self.assertFalse(self.controller.running())
 
+    def test_ready_model_state_only_comes_from_verified_owned_listener(self):
+        self.write_state()
+        self.get.return_value = self.health(model_loaded=True, model_ready=False)
+        self.assertTrue(self.controller.running())
+        self.assertFalse(self.controller.model_ready)
+        self.get.return_value = self.health(model_loaded=True, model_ready=True)
+        self.assertTrue(self.controller.running())
+        self.assertTrue(self.controller.model_ready)
+        self.get.return_value = self.health(pid=8, model_ready=True)
+        self.assertFalse(self.controller.running())
+        self.assertFalse(self.controller.model_ready)
+
     def test_manual_foreign_and_malformed_state_are_not_adopted_or_stopped(self):
         malformed = [{"automatic_owner_id": None}, {"automatic_owner_id": "foreign-install"},
             {"root": str(self.root/"other-install")}, {"identity": {}}, {"identity": {"pid": True}},
@@ -291,6 +326,7 @@ class StateAndWatchTests(unittest.TestCase):
                     mock.patch.object(supervisor, "SingleInstance", return_value=mutex), \
                     mock.patch.object(supervisor, "AppMonitor", return_value=monitor), \
                     mock.patch.object(supervisor, "ServerController", return_value=controller), \
+                    mock.patch("osaurus_arm64_assist.tray.TrayIndicator"), \
                     mock.patch.object(supervisor.configuration, "load", return_value={"auto_start": False}), \
                     mock.patch.object(supervisor.time, "sleep") as sleep:
                 supervisor.watch(config_path)

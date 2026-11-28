@@ -31,6 +31,20 @@ Updates respect an entry disabled in **Windows Settings → Apps → Startup** o
 
 The watcher starts the main companion server only for the verified app lifetime. The server retains its existing on-demand model loading and one-worker execution policy. Managed startup refreshes Osaurus's model discovery after the listener is ready, so normal use does not require a separate model-list refresh step.
 
+## Tray status and Advanced models
+
+Hover over **NPU Hybrid** in the Windows notification area. Look under the `^` arrow if Windows put it in overflow.
+
+| Status | Meaning |
+|---|---|
+| Waiting for Osaurus | The watcher is running and will start the server when you open Osaurus |
+| Starting | The watcher is starting the server |
+| Ready | The watcher verified the local server. Your first request loads the model |
+| Ready — model loaded | A native companion model has finished loading |
+| Needs attention | The watcher reports a startup, shutdown or app-detection problem. Run the status script below for details |
+
+Right-click the icon and choose **Advanced → Show experimental models** to see the other profiles in Osaurus. The watcher saves that preference for the next sign-in and requests a catalog refresh. Osaurus can cache the picker for about a minute. Reopen the picker after a refresh if its list still shows the old entries. The control changes discovery only. Saved provider-qualified model IDs remain usable, and model settings still come from Osaurus.
+
 ## Disable automatic management
 
 For the default installation, run this from the source checkout:
@@ -63,7 +77,7 @@ The first enable can restart an existing owned companion server to transfer its 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Status.ps1 -Json
 ```
 
-Inspect the reported startup/watcher state, server readiness and idle policy. The companion's local logs provide startup and shutdown details. A running watcher waiting for Osaurus differs from a running server, and either differs from a loaded model.
+Inspect startup, watcher and tray registration, server and model readiness, and idle policy. The companion's local logs provide startup and shutdown details. Tray registration can be healthy when Windows puts the icon in overflow.
 
 If the server does not follow the app, check that the official Store app is running in the same Windows user session and that automatic management is enabled. A deliberate manual stop ends the current watcher; a future sign-in can start it again through the retained login shortcut. Diagnose stale identities or blocked startup from the helper's state/logs instead of stopping every Python process.
 
