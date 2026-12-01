@@ -24,8 +24,10 @@ try {
             while ($clock.Elapsed.TotalSeconds -lt 5 -and (Test-AssistSupervisorIdentity $state $root)) { Start-Sleep -Milliseconds 200 }
             if (Test-AssistSupervisorIdentity $state $root) { $children += @(Get-AssistOwnedDescendants $identity) }
             # Setup can be launched from the tray. Keep its calling process and
-            # ancestors alive while cleaning up the other owned descendants.
+            # ancestors alive, and let Windows retire console hosts when their
+            # clients exit. Setup may still need a console in this process tree.
             foreach ($child in @($children | Sort-Object pid -Unique)) {
+                if ([IO.Path]::GetFileName($child.executable) -in @('conhost.exe','OpenConsole.exe')) { continue }
                 if ([int]$child.pid -notin $callingProcessIds -and (Test-AssistProcessIdentity $child)) {
                     Stop-Process -Id ([int]$child.pid) -ErrorAction SilentlyContinue
                 }

@@ -22,9 +22,33 @@ function Test-AssistPreviewOptIn {
         $preference.enabled -is [bool] -and $preference.enabled)
 }
 
+function Invoke-AssistPreviewPython {
+    param([string]$Python, [string[]]$Arguments)
+    # The old watcher can exit while setup is still running. Start Python with
+    # its own windowless console context and explicit output pipes.
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = $Python
+    $start.Arguments = (@($Arguments | ForEach-Object { Quote-AssistArgument $_ }) -join ' ')
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $output = $process.StandardOutput.ReadToEndAsync()
+        $errors = $process.StandardError.ReadToEndAsync()
+        $process.WaitForExit()
+        $stdout = $output.GetAwaiter().GetResult().TrimEnd()
+        $stderr = $errors.GetAwaiter().GetResult()
+        if ($stderr) { [Console]::Error.Write($stderr) }
+        if ($process.ExitCode -ne 0) { throw "Preview Python command failed with exit code $($process.ExitCode). $stdout" }
+        return $stdout
+    } finally { $process.Dispose() }
+}
+
 function New-AssistPreviewWheel {
     param([string]$Python, [string]$App, [string]$OutputDirectory)
-    Invoke-AssistPython $Python @('-I','-m','pip','--isolated','wheel','--disable-pip-version-check',
+    Invoke-AssistPreviewPython $Python @('-I','-m','pip','--isolated','wheel','--disable-pip-version-check',
         '--no-index','--no-deps','--no-build-isolation','--wheel-dir',$OutputDirectory,$App) | Out-Host
     $wheels = @(Get-ChildItem -LiteralPath $OutputDirectory -File -Filter 'osaurus_arm64_assist-*.whl')
     if ($wheels.Count -ne 1) { throw 'Preview setup expected exactly one companion wheel.' }
@@ -33,7 +57,7 @@ function New-AssistPreviewWheel {
 
 function Install-AssistPreviewWheel {
     param([string]$Python, [string]$Wheel)
-    Invoke-AssistPython $Python @('-I','-m','pip','--isolated','install','--disable-pip-version-check',
+    Invoke-AssistPreviewPython $Python @('-I','-m','pip','--isolated','install','--disable-pip-version-check',
         '--no-index','--no-deps','--force-reinstall',$Wheel) | Out-Host
 }
 
@@ -63,7 +87,7 @@ function Invoke-AssistPreviewInstall {
         $python = Join-Path $root '.venv/Scripts/python.exe'
         Assert-AssistPathAncestors $python
         $null = Get-AssistPython $python
-        $oldVersion = [string](Invoke-AssistPython $python @('-I','-m','osaurus_arm64_assist','--version'))
+        $oldVersion = Invoke-AssistPreviewPython $python @('-I','-m','osaurus_arm64_assist','--version')
         if ([version]$build.version -lt [version]$oldVersion) { throw 'Preview setup cannot downgrade the helper package version.' }
         foreach ($filename in @('runtime.lock.json','requirements.lock')) {
             $previousLock = [IO.File]::ReadAllText((Join-Path $app $filename)).Replace("`r`n", "`n")
@@ -167,12 +191,13 @@ function Invoke-AssistPreviewInstall {
                 Write-Host 'Preview setup deferred because the companion port did not become idle.'
                 return 75
             }
+            $null = Invoke-AssistPreviewPython $python @('-I','--version')
             [IO.Directory]::Move($app, $previousApp)
             $movedApp = $true
             [IO.Directory]::Move($stagedApp, $app)
             $changedPackage = $true
             Install-AssistPreviewWheel $python $newWheel
-            $version = [string](Invoke-AssistPython $python @('-I','-m','osaurus_arm64_assist','--version'))
+            $version = Invoke-AssistPreviewPython $python @('-I','-m','osaurus_arm64_assist','--version')
             if ($version -cne $build.version) { throw 'The installed preview version does not match its manifest.' }
             Register-AssistShellEntries $shellRegistration $version
             Exit-AssistOperationLock $serverOperation
