@@ -2,10 +2,12 @@
 param()
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'ShellRegistration.ps1')
 $base = Join-Path ([IO.Path]::GetTempPath()) ('OsaurusAssistSafety-' + [guid]::NewGuid().ToString())
 $root = Join-Path $base 'install'
 $outside = Join-Path $base 'outside'
 $helper = $null; $helperIdentity = $null; $junctions = @(); $passed = New-Object 'Collections.Generic.List[string]'
+$shellRegistration = $null
 function Assert-Test {
     param([bool]$Condition,[string]$Name)
     if (-not $Condition) { throw "Safety assertion failed: $Name" }
@@ -67,13 +69,41 @@ try {
     $externalWeights = Join-Path $outside 'external-model.gguf'
     [IO.File]::WriteAllText($externalWeights,'external model fixture')
     Write-AssistJson (Join-Path $root 'config.json') @{schema_version=1;models=@(@{id='outside';path=$externalWeights;mode='cpu'});port=65000;api_key=('x'*48)}
+    $shellRegistration = Get-AssistShellRegistration $root
+    Assert-Test ($shellRegistration.display_name.EndsWith("($($shellRegistration.installation_id))")) 'custom root has a distinct Windows app name'
+    Register-AssistShellEntries $shellRegistration '0.0.0'
+    Assert-Test (Test-Path -LiteralPath $shellRegistration.shortcut_path -PathType Leaf) 'per-user Start menu shortcut created'
+    $shortcutHash = (Get-FileHash -LiteralPath $shellRegistration.shortcut_path).Hash
+    Register-AssistShellEntries $shellRegistration '0.0.1'
+    Assert-Test ((Get-FileHash -LiteralPath $shellRegistration.shortcut_path).Hash -eq $shortcutHash) 'upgrade preserves the existing Start menu shortcut'
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($shellRegistration.registry_path, $true)
+    try {
+        Assert-Test ($key.GetValue('DisplayVersion') -eq '0.0.1') 'upgrade refreshes the Installed apps version'
+        Assert-Test ($key.GetValue('DisplayName') -eq $shellRegistration.display_name) 'Windows entries use the same application name'
+        $key.SetValue('UninstallString', 'foreign-entry')
+        try {
+            Assert-Refusal { & (Join-Path $PSScriptRoot 'Uninstall.ps1') -RootPath $root } 'uninstall refuses a changed Installed apps command'
+            Assert-Test (Test-Path -LiteralPath $root) 'refusing a foreign entry preserves the installation'
+        } finally { $key.SetValue('UninstallString', $shellRegistration.uninstall_command) }
+    } finally { $key.Dispose() }
+    $originalLink = [IO.File]::ReadAllBytes($shellRegistration.shortcut_path)
+    [IO.File]::WriteAllText($shellRegistration.shortcut_path, 'foreign shortcut')
+    try {
+        Assert-Refusal { Register-AssistShellEntries $shellRegistration '0.0.2' } 'registration refuses a foreign Start menu shortcut'
+        Assert-Test ((Get-Content -LiteralPath $shellRegistration.shortcut_path -Raw) -eq 'foreign shortcut') 'foreign Start menu shortcut preserved'
+    } finally { [IO.File]::WriteAllBytes($shellRegistration.shortcut_path, $originalLink) }
     & (Join-Path $PSScriptRoot 'Uninstall.ps1') -RootPath $root
     Assert-Test (-not (Test-Path -LiteralPath $root)) 'owned installation uninstalled successfully'
+    Assert-Test (-not (Test-Path -LiteralPath $shellRegistration.shortcut_path)) 'uninstall removes the owned Start menu shortcut'
+    $removedKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($shellRegistration.registry_path)
+    try { Assert-Test ($null -eq $removedKey) 'uninstall removes the owned Installed apps entry' }
+    finally { if ($removedKey) { $removedKey.Dispose() } }
     Assert-Test ((Get-Content -LiteralPath $externalWeights -Raw) -eq 'external model fixture') 'external model survives uninstall'
     Assert-Test (-not $helper.HasExited) 'external process survives successful uninstall'
     Assert-Test ((Get-Content -LiteralPath $sentinel -Raw) -eq 'outside sentinel') 'outside sentinel preserved'
     [pscustomobject]@{passed=$passed.Count;checks=@($passed)} | ConvertTo-Json -Depth 4
 } finally {
+    if ($shellRegistration) { Unregister-AssistShellEntries $shellRegistration }
     if ($helperIdentity -and (Test-AssistProcessIdentity $helperIdentity)) { Stop-Process -Id $helperIdentity.pid -ErrorAction SilentlyContinue }
     foreach ($junction in $junctions) { if (Test-Path -LiteralPath $junction) { [IO.Directory]::Delete($junction) } }
     if (Test-Path -LiteralPath $base) {

@@ -29,6 +29,8 @@ The shortcut belongs to the companion. It does not replace an Osaurus shortcut o
 
 Updates respect an entry disabled in **Windows Settings → Apps → Startup** or Task Manager's **Startup apps** tab; the installer does not force it to resume. Re-enable it there when that Windows-level choice should change.
 
+The current source installer also adds **Osaurus ARM64 Assist** to Start. Opening it starts the watcher for this session, even if you turned off the sign-in shortcut in Windows. If you installed in manual-only mode, it starts the server directly for this session. A custom installation directory gets its own entry with the installation ID appended.
+
 The watcher starts the main companion server only for the verified app lifetime. The server retains its existing on-demand model loading and one-worker execution policy. Managed startup refreshes Osaurus's model discovery after the listener is ready, so normal use does not require a separate model-list refresh step.
 
 ## Tray status and Advanced models
@@ -48,7 +50,7 @@ An intact egg means the helper is waiting, starting, or stopping. A hatchling me
 
 Right-click the icon and choose **Advanced → Show experimental models** to see the other profiles in Osaurus. The watcher saves that preference for the next sign-in and requests a catalog refresh. Osaurus can cache the picker for about a minute. Reopen the picker after a refresh if its list still shows the old entries. The control changes discovery only. Saved provider-qualified model IDs remain usable, and model settings still come from Osaurus.
 
-Right-click the icon and choose **Quit Helper** to stop the watcher and its managed server and model workers. The helper requests a graceful shutdown first. If it cannot complete the stop, the icon reports **Needs attention** and you can choose **Quit Helper** again. Osaurus stays open and the Startup shortcut and settings are preserved. The helper stays off for the rest of this Windows session unless you run its Startup shortcut or re-enable it with the script below. An enabled Startup shortcut starts the watcher again at the next Windows sign-in.
+Right-click the icon and choose **Quit Helper** to stop the watcher and its managed server and model workers. The helper requests a graceful shutdown first. If it cannot complete the stop, the icon reports **Needs attention** and you can choose **Quit Helper** again. Osaurus stays open and the Startup shortcut and settings are preserved. To resume in the same session, open **Osaurus ARM64 Assist** from Start. Older installers have a sign-in shortcut you can open with `shell:startup`. An enabled Startup shortcut starts the watcher again at the next Windows sign-in.
 
 On quit, the helper withdraws its model list and asks Osaurus to refresh before the companion listener stops. Startup restores the list and retries discovery while Osaurus catches up. The existing provider and its model IDs are kept for saved chats and agents.
 

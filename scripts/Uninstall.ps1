@@ -1,11 +1,15 @@
 [CmdletBinding(SupportsShouldProcess=$true)]
-param([string]$RootPath, [switch]$KeepConfig, [string]$BackupPath)
+param([string]$RootPath, [switch]$KeepConfig, [string]$BackupPath, [switch]$FromInstalledApps)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
+if ($FromInstalledApps) { Initialize-AssistWindowsShell }
+. (Join-Path $PSScriptRoot 'ShellRegistration.ps1')
 $root = Assert-AssistInstallation (Resolve-AssistRoot $RootPath)
 Assert-AssistNoReparsePoints $root
 Assert-AssistModelsOutsideInstallation $root
 $null = Assert-AssistAutoRegistration $root
+$shellRegistration = Get-AssistShellRegistration $root
+Assert-AssistShellRegistration $shellRegistration
 $backup = $null
 if ($KeepConfig) {
     if (-not $BackupPath) { $BackupPath = $root + '.config-backup.json' }
@@ -14,7 +18,7 @@ if ($KeepConfig) {
     Assert-AssistPathAncestors $backup
     if (Test-Path -LiteralPath $backup) { throw 'The backup file already exists; choose another path to preserve it.' }
 }
-if (-not $PSCmdlet.ShouldProcess($root, 'Remove owned Startup registration, disconnect provider, stop owned processes, and remove the owned companion installation')) { return }
+if (-not $PSCmdlet.ShouldProcess($root, 'Stop and remove the owned companion, provider and Windows registrations')) { return }
 $automaticOperation = Enter-AssistOperationLock $root 'Automatic'
 try {
 if ($KeepConfig) {
@@ -27,7 +31,9 @@ if (Test-Path -LiteralPath $registration) { & (Join-Path $PSScriptRoot 'Disconne
 $checkedRoot = Assert-AssistInstallation $root
 if (-not $checkedRoot.Equals($root,[StringComparison]::OrdinalIgnoreCase)) { throw 'Installation target changed during uninstall.' }
 Assert-AssistNoReparsePoints $checkedRoot
+Assert-AssistShellRegistration $shellRegistration
 Remove-Item -LiteralPath $checkedRoot -Recurse -Force
+Unregister-AssistShellEntries $shellRegistration
 Write-Host 'Companion removed. Model files, driver packages, other apps, and Windows settings were preserved.'
 if ($backup) { Write-Host "Tokenless configuration backup: $backup" }
 } finally { Exit-AssistOperationLock $automaticOperation }

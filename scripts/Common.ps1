@@ -4,6 +4,14 @@ $script:AssistScriptsPath = $PSScriptRoot
 $script:AssistDefaultProviderName = 'NPU Hybrid'
 $script:AssistLegacyProviderName = 'Osaurus ARM64 Assist'
 
+function Initialize-AssistWindowsShell {
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        # Shell-launch callers can pass a PowerShell 7 module path to 5.1.
+        # Use the built-in native modules in this dedicated launcher process.
+        $env:PSModulePath = Join-Path $PSHOME 'Modules'
+    }
+}
+
 function Resolve-AssistRoot {
     param([string]$RootPath)
     if (-not $RootPath) { $RootPath = Join-Path $env:LOCALAPPDATA 'OsaurusArm64Assist' }
@@ -474,6 +482,29 @@ function Get-AssistShortcutProperties {
     }
 }
 
+function New-AssistShortcut {
+    param([Parameter(Mandatory=$true)]$Descriptor)
+    Assert-AssistPathAncestors $Descriptor.shortcut_path
+    # Publish a complete shortcut without overwriting one created by another app.
+    $temporary = Join-Path (Split-Path -Parent $Descriptor.shortcut_path) ('.assist-' + [guid]::NewGuid().ToString('N') + '.lnk')
+    $shell = $null; $shortcut = $null
+    try {
+        $shell = New-Object -ComObject WScript.Shell
+        $shortcut = $shell.CreateShortcut($temporary)
+        $shortcut.TargetPath = $Descriptor.target_path
+        $shortcut.Arguments = $Descriptor.arguments
+        $shortcut.WorkingDirectory = $Descriptor.working_directory
+        $shortcut.Description = $Descriptor.description
+        $shortcut.WindowStyle = 7
+        $shortcut.Save()
+        [IO.File]::Move($temporary, $Descriptor.shortcut_path)
+    } finally {
+        if ($shortcut) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcut) }
+        if ($shell) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
+        if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force }
+    }
+}
+
 function Assert-AssistAutoRegistration {
     param([Parameter(Mandatory=$true)][string]$RootPath,[string]$StartupDirectory)
     $expected = Get-AssistAutoStartDescriptor $RootPath $StartupDirectory
@@ -516,20 +547,7 @@ function Register-AssistAutoStart {
     # Do not re-save an owned existing shortcut: Windows' Startup Apps disable
     # state and any unrelated optional shortcut properties remain untouched.
     if (-not (Test-Path -LiteralPath $expected.shortcut_path)) {
-        $shell = $null; $shortcut = $null
-        try {
-            $shell = New-Object -ComObject WScript.Shell
-            $shortcut = $shell.CreateShortcut($expected.shortcut_path)
-            $shortcut.TargetPath = $expected.target_path
-            $shortcut.Arguments = $expected.arguments
-            $shortcut.WorkingDirectory = $expected.working_directory
-            $shortcut.Description = $expected.description
-            $shortcut.WindowStyle = 7
-            $shortcut.Save()
-        } finally {
-            if ($shortcut) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcut) }
-            if ($shell) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
-        }
+        New-AssistShortcut $expected
     }
     $null = Assert-AssistAutoRegistration $RootPath $StartupDirectory
     return $expected

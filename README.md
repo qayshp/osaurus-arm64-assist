@@ -71,6 +71,8 @@ The executable bundles the helper source and setup scripts. Setup downloads the 
 
 The helper checks for new releases in the background. Use the **NPU Hybrid** tray menu to check manually or open setup when an update is available. [Updating from the tray](docs/releases.md#update-from-the-tray)
 
+The current source installer also registers **Osaurus ARM64 Assist** in Start and **Settings → Apps → Installed apps**. The published 0.1.6 installer predates those entries. Use Start to resume after **Quit Helper**. The entry in Installed apps runs the same ownership-checked removal as the command-line uninstaller.
+
 ### Install from a source checkout
 
 Run these commands in a regular PowerShell terminal. Each script invocation uses `-ExecutionPolicy Bypass` for that new PowerShell process only; it does not change the machine or user execution policy. Keep the source checkout outside the installation directory.
@@ -180,14 +182,14 @@ $AssistBackup = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'osaurus
 
 The settings backup omits the API key, but includes local model paths and settings; treat it as local configuration rather than public benchmark evidence. Re-running `Install.ps1` against a stopped, owned installation preserves its configuration and model references. To restore after a clean installation, use `Install.ps1 -ConfigBackup $AssistBackup`; it keeps the new installation's API key and runtime location. Model weights remain external and must still exist at the referenced paths.
 
-For removal, first select another model for any Osaurus agent/default that uses this provider. The disconnect guard refuses to rewrite those choices for you.
+For removal, first select another model for any Osaurus agent or default that uses this provider. Then use **Settings → Apps → Installed apps → Osaurus ARM64 Assist → Uninstall**, if your installer registered it. Use the PowerShell commands below to remove older installations or save a configuration backup.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Disconnect-Osaurus.ps1 -RootPath $AssistRoot
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Uninstall.ps1 -RootPath $AssistRoot -KeepConfig
 ```
 
-`-KeepConfig` writes a tokenless backup outside the removed directory and refuses to overwrite an existing backup; supply a new `-BackupPath` if needed. Uninstall stops only identified companion processes and removes its owned provider/credential, login shortcut and dedicated installation. It preserves model files, other startup entries, other applications, device drivers and signed DSP provisioning. It rejects model paths inside the installation directory so removing the companion cannot remove its registered weights. Optional machine-wide driver/DSP maintenance is a separate operation.
+`-KeepConfig` writes a tokenless backup outside the removed directory and refuses to overwrite an existing backup; supply a new `-BackupPath` if needed. Uninstall stops only identified companion processes and removes its owned provider, credential, Windows entries and dedicated installation. It preserves model files, other startup entries, other applications, device drivers and signed DSP provisioning. It rejects model paths inside the installation directory so removing the companion cannot remove its registered weights. Optional machine-wide driver/DSP maintenance is a separate operation.
 
 ## Reproducibility and evidence
 

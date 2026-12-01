@@ -1,13 +1,18 @@
 [CmdletBinding()]
-param([string]$RootPath)
+param([string]$RootPath, [switch]$FromStartMenu)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
+if ($FromStartMenu) { Initialize-AssistWindowsShell }
 $root = Assert-AssistInstallation (Resolve-AssistRoot $RootPath)
 $operation = Enter-AssistOperationLock $root 'Automatic'
 try {
     $configPath = Join-Path $root 'config.json'
     $config = Read-AssistJson $configPath
-    if ($config.PSObject.Properties['auto_start'] -and $config.auto_start -eq $false) { throw 'Automatic mode is disabled. Use Enable-AutoStart.ps1 to enable it.' }
+    if ($config.PSObject.Properties['auto_start'] -and $config.auto_start -eq $false) {
+        if (-not $FromStartMenu) { throw 'Automatic mode is disabled. Use Enable-AutoStart.ps1 to enable it.' }
+        & (Join-Path $PSScriptRoot 'Start.ps1') -RootPath $root
+        return
+    }
     $statePath = Join-Path $root 'state/supervisor.json'
     Assert-AssistPathAncestors $statePath
     if (Test-Path -LiteralPath $statePath) {

@@ -3,6 +3,7 @@ param([string]$RootPath, [string]$PythonPath, [string]$RuntimeArchive, [string]$
 $ErrorActionPreference = 'Stop'
 $sourceRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'ShellRegistration.ps1')
 $root = Resolve-AssistRoot $RootPath
 if (-not [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows) -or
     [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne 'Arm64') { throw 'This package requires Windows on ARM64.' }
@@ -26,6 +27,8 @@ if (-not (Test-Path -LiteralPath $markerPath)) {
 }
 $automaticOperation = Enter-AssistOperationLock $root 'Automatic'
 try {
+$shellRegistration = Get-AssistShellRegistration $root
+Assert-AssistShellRegistration $shellRegistration
 & (Join-Path $PSScriptRoot 'Stop-AutoStart.ps1') -RootPath $root
 $serverOperation = Enter-AssistOperationLock $root 'Server'
 try {
@@ -82,7 +85,7 @@ New-Item -ItemType Directory -Path $installedScripts | Out-Null
 foreach ($name in @(
     'Common.ps1', 'Connect-Osaurus.ps1', 'Disable-AutoStart.ps1', 'Disconnect-Osaurus.ps1',
     'Doctor.ps1', 'Enable-AutoStart.ps1', 'Install-DspPackage.ps1', 'Install.ps1', 'python_probe.py',
-    'Start-AutoStart.ps1', 'Start.ps1', 'Status.ps1', 'Stop-AutoStart.ps1', 'Stop.ps1', 'Uninstall.ps1'
+    'ShellRegistration.ps1', 'Start-AutoStart.ps1', 'Start.ps1', 'Status.ps1', 'Stop-AutoStart.ps1', 'Stop.ps1', 'Uninstall.ps1'
 )) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $installedScripts -Force
 }
@@ -122,7 +125,9 @@ if ($ConnectOsaurus -or (Test-Path -LiteralPath $registeredProvider)) {
     # default label. Fresh installs still connect only when explicitly asked.
     & (Join-Path $PSScriptRoot 'Connect-Osaurus.ps1') -RootPath $root -RespectStartupDisabled
 }
+$version = Invoke-AssistPython $environmentPython @('-I','-m','osaurus_arm64_assist','--version')
+Register-AssistShellEntries $shellRegistration $version
 Write-Host "Installed at $root"
-Write-Host 'Model weights and drivers were preserved. Automatic mode uses only this user''s owned Startup shortcut.'
+Write-Host "'$($shellRegistration.display_name)' is available in Start and Windows Installed apps."
 Write-Host 'Models and supported preferences are discovered from Osaurus automatically. Use -NoAutoStart for manual lifecycle.'
 } finally { Exit-AssistOperationLock $automaticOperation }
