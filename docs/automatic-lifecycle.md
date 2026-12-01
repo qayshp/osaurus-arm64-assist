@@ -15,7 +15,7 @@ The watcher follows the Microsoft Store Osaurus app in your Windows session. If 
 
 Setup starts the watcher and adds its own entry in the current user's Windows Startup folder. You can turn that entry off in **Settings → Apps → Startup** or Task Manager's **Startup apps** tab. Setup preserves your choice on upgrades. Osaurus keeps its own sign-in preference.
 
-The current source installer also creates an **Osaurus ARM64 Assist** entry in **Start** and **Settings → Apps → Installed apps**. The published `v0.1.6-alpha.1` installer has the Startup shortcut and tray controls. Custom installations from source append the installation ID to the Windows entries.
+Starting with 0.1.7, setup also creates an **Osaurus ARM64 Assist** entry in **Start** and **Settings → Apps → Installed apps**. Custom installations append the installation ID to the Windows entries.
 
 ## Tray status and Advanced models
 
@@ -38,8 +38,8 @@ If the desired model is missing, make sure its download has finished and reopen 
 
 Right-click the tray icon and choose **Quit Helper** to stop the watcher, server and model workers while leaving Osaurus open. The helper asks Osaurus to refresh its list before shutting down. On the next launch, it restores discovery with the same provider and model IDs. If the tooltip shows **Needs attention** after a quit request, check the status or try **Quit Helper** again.
 
-- If your installer added a Start entry, open **Osaurus ARM64 Assist**. It starts the helper for this session regardless of your Windows sign-in setting. A manual-only installation starts the server directly.
-- With the published `v0.1.6-alpha.1` installer, press **Win+R**, enter `shell:startup`, and open the **Osaurus ARM64 Assist** shortcut. Windows also launches the watcher at the next sign-in if its Startup entry is enabled.
+- On 0.1.7 or later, open **Osaurus ARM64 Assist** in Start. It starts the helper for this session regardless of your Windows sign-in setting. A manual-only installation starts the server directly.
+- On 0.1.6, press **Win+R**, enter `shell:startup`, and open the **Osaurus ARM64 Assist** shortcut. Windows also launches the watcher at the next sign-in if its Startup entry is enabled.
 
 ## Disable automatic management
 
@@ -65,7 +65,7 @@ $AssistScripts = Join-Path $AssistRoot 'app\scripts'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $AssistScripts 'Status.ps1') -RootPath $AssistRoot -Json
 ```
 
-Status shows the watcher, tray, server, model and idle policy. In current source builds, `update_status` and `update_version` show the watcher's latest update state and any offered version. The `logs` folder under your installation contains startup and shutdown details. If the server does not follow the app, check that the Store app is running in the same Windows session and that automatic management is enabled. [Installation and model support](support-and-troubleshooting.md)
+Status shows the watcher, tray, server, model and idle policy. Starting with 0.1.7, `update_status` and `update_version` show the watcher's latest update state and any offered version. The `logs` folder under your installation contains startup and shutdown details. If the server does not follow the app, check that the Store app is running in the same Windows session and that automatic management is enabled. [Installation and model support](support-and-troubleshooting.md)
 
 ## Live verification on the test laptop
 

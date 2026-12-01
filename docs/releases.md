@@ -5,7 +5,7 @@ Download the `*-win-arm64.exe` installer and the matching `.exe.sha256` file fro
 The community installer is unsigned. To verify the download, open PowerShell in the downloads folder, run the command below, and compare the **Hash** with the value in the downloaded `.sha256` file. Use your actual installer filename.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\OsaurusArm64Assist-0.1.6-win-arm64.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\OsaurusArm64Assist-0.1.7-win-arm64.exe
 ```
 
 If the hashes match, run the installer and press **Enter** in its setup window. Setup downloads the pinned Qualcomm runtime and Python dependencies. When it finishes, open Osaurus and select Raptor Q6_K under **NPU Hybrid**.
