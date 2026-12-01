@@ -203,6 +203,8 @@ internal static class Program
             WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             UseShellExecute = false,
             CreateNoWindow = previewUpdate,
+            RedirectStandardOutput = previewUpdate,
+            RedirectStandardError = previewUpdate,
         };
         // Let Windows PowerShell build its own module paths when setup is launched from PowerShell 7.
         start.Environment.Remove("PSModulePath");
@@ -234,7 +236,20 @@ internal static class Program
         }
 
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Windows PowerShell did not start.");
-        process.WaitForExit();
+        if (previewUpdate)
+        {
+            // A windowless setup needs explicit pipes to deliver both streams to the updater's log.
+            // Start both copies before waiting so neither pipe can block PowerShell.
+            using Stream standardOutput = Console.OpenStandardOutput();
+            using Stream standardError = Console.OpenStandardError();
+            Task output = process.StandardOutput.BaseStream.CopyToAsync(standardOutput);
+            Task error = process.StandardError.BaseStream.CopyToAsync(standardError);
+            Task.WhenAll(process.WaitForExitAsync(), output, error).GetAwaiter().GetResult();
+        }
+        else
+        {
+            process.WaitForExit();
+        }
         return process.ExitCode;
     }
 }
