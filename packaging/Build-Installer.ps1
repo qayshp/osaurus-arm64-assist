@@ -14,6 +14,11 @@ $metadata = Get-Content -LiteralPath (Join-Path $repo 'pyproject.toml') -Raw
 $match = [regex]::Match($metadata, '(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$')
 if (-not $match.Success) { throw 'Could not read the helper version from pyproject.toml.' }
 $packageVersion = $match.Groups[1].Value
+$module = Get-Content -LiteralPath (Join-Path $repo 'src/osaurus_arm64_assist/__init__.py') -Raw
+$moduleVersion = [regex]::Match($module, '(?m)^__version__\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$')
+if (-not $moduleVersion.Success -or $moduleVersion.Groups[1].Value -cne $packageVersion) {
+    throw 'The version in pyproject.toml must match __version__ in src/osaurus_arm64_assist/__init__.py.'
+}
 if ($Version -and $Version -cne $packageVersion) {
     throw "Requested version $Version does not match package version $packageVersion."
 }

@@ -23,7 +23,12 @@ if ($VerifyPayload) {
 . (Join-Path $scripts 'Common.ps1')
 # Check the app prerequisite before modifying an installation.
 $null = Get-AssistOsaurus
-$arguments = @{ ConnectOsaurus = $true }
+$arguments = @{}
 if ($PythonPath) { $arguments.PythonPath = $PythonPath }
-if ($RootPath) { $arguments.RootPath = Assert-AssistInstallation (Resolve-AssistRoot $RootPath) }
+if ($RootPath) {
+    # A tray update reconnects only an existing owned provider.
+    $arguments.RootPath = Assert-AssistInstallation (Resolve-AssistRoot $RootPath)
+} else {
+    $arguments.ConnectOsaurus = $true
+}
 & $install @arguments

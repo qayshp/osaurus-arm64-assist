@@ -25,6 +25,24 @@ try {
     [IO.File]::WriteAllText($sentinel,'outside sentinel')
     Write-AssistJson (Join-Path $root '.osaurus-arm64-assist-install.json') @{product=$script:AssistProduct;root=$root;installation_id=[guid]::NewGuid().ToString()}
     Write-AssistJson (Join-Path $root 'config.json') @{schema_version=1;models=@();port=65000;api_key=('x'*48)}
+    $payload = Join-Path $base 'setup fixture'
+    $payloadScripts = Join-Path $payload 'scripts'
+    New-Item -ItemType Directory -Force -Path $payloadScripts | Out-Null
+    $installerEntry = Join-Path $payload 'Invoke-Installer.ps1'
+    Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'packaging/Invoke-Installer.ps1') -Destination $installerEntry
+    $fixtureCommon = Join-Path $payloadScripts 'Common.ps1'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Common.ps1') -Destination $fixtureCommon
+    Add-Content -LiteralPath $fixtureCommon -Value "`nfunction Get-AssistOsaurus { return 'fixture only' }"
+    [IO.File]::WriteAllText((Join-Path $payloadScripts 'Install.ps1'), @'
+param([string]$RootPath, [string]$PythonPath, [switch]$ConnectOsaurus)
+[pscustomobject]@{root=$RootPath;python=$PythonPath;connect=$ConnectOsaurus.IsPresent;connect_bound=$PSBoundParameters.ContainsKey('ConnectOsaurus')}
+'@)
+    $setup = & $installerEntry
+    Assert-Test ($setup.connect -and $setup.connect_bound -and -not $setup.root) 'ordinary setup requests Osaurus connection'
+    $fixturePython = Join-Path $base 'Python fixture.exe'
+    $upgrade = & $installerEntry -RootPath $root -PythonPath $fixturePython
+    Assert-Test ($upgrade.root -eq $root -and $upgrade.python -eq $fixturePython -and -not $upgrade.connect_bound) 'explicit-root upgrade preserves connection choice'
+    Assert-Refusal { & $installerEntry -RootPath $outside } 'explicit-root upgrade rejects an unowned directory'
     Assert-Refusal { Resolve-AssistRoot ([IO.Path]::GetPathRoot($root)) } 'drive root refused'
     Assert-Refusal { Resolve-AssistRoot $env:USERPROFILE } 'profile root refused'
     $alias = Join-Path $base 'alias'
