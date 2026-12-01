@@ -26,7 +26,7 @@ The helper reads your existing model file and follows supported settings from Os
 ## Use, update, or remove the helper
 
 - **Start and stop.** Opening Osaurus normally brings up the helper. Right-click the **NPU Hybrid** tray icon and select **Quit Helper** to stop it and release its model memory. Osaurus stays open. On 0.1.7 or later, open **Osaurus ARM64 Assist** in Windows Start to resume. On 0.1.6, press **Win+R**, enter `shell:startup`, and open the helper's sign-in shortcut. [Automatic lifecycle](docs/automatic-lifecycle.md)
-- **Update.** The helper checks for new releases when its watcher starts and periodically while it runs. Right-click **NPU Hybrid → Check for updates**, then choose **Install update** if offered and confirm in setup. [Update and download verification](docs/releases.md#update-from-the-tray)
+- **Update.** The helper checks for published releases by default. Right-click **NPU Hybrid → Check for updates**, then choose **Install update** if offered and confirm in setup. To follow successful builds of `main` on a test laptop, enable [preview updates](docs/releases.md#preview-updates-from-main).
 - **Uninstall.** In Osaurus, switch any agent or default that uses **NPU Hybrid** to another model. On 0.1.7 or later, use **Settings → Apps → Installed apps → Osaurus ARM64 Assist → Uninstall**. For 0.1.6 or a configuration backup, use the installed uninstall script below. Existing chats and downloaded model files stay in Osaurus.
 
 <details>

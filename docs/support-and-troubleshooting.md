@@ -7,7 +7,7 @@ This is an experimental community companion for Windows ARM64 on Snapdragon. The
 - **The tray icon is missing.** Look under the **^** arrow next to the Windows clock. If you chose **Quit Helper**, follow the [restart steps for your installer](automatic-lifecycle.md).
 - **Raptor does not appear under NPU Hybrid.** Open Osaurus, check that **Raptor 0.7 4B Q6_K** has downloaded, and give Osaurus a moment to refresh its model list. Reopen the model picker. The tray can report a ready server before Osaurus finishes refreshing.
 - **The first reply fails or takes a while.** Try a short question with the original Raptor model in Osaurus to check that the GGUF loads on CPU. Hybrid also needs enough free RAM for the handoff and a compatible production-signed DSP package. The first Hybrid reply includes model loading.
-- **The tray cannot find an update.** The tray offers only newer published releases with an installer and checksum. See [updating from the tray](releases.md#update-from-the-tray).
+- **The tray cannot find an update.** The default channel checks for newer published releases with an installer and checksum. If you opted into previews, confirm that your Windows account is signed in to the GitHub CLI. [Published updates](releases.md#update-from-the-tray) · [Preview updates](releases.md#preview-updates-from-main)
 
 For a default installation, open PowerShell and run the installed status script:
 

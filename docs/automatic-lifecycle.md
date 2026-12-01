@@ -32,6 +32,8 @@ Hover over **NPU Hybrid** in the Windows notification area. Look under the `^` o
 
 Choose **Advanced → Show experimental models** in the tray menu to see more profiles. That preference affects the model list. Saved chats and agents retain their model IDs.
 
+The tray follows published releases by default. **Advanced → Follow main previews** opts this Windows installation into checked builds from GitHub Actions. [Preview setup and update timing](releases.md#preview-updates-from-main)
+
 If the desired model is missing, make sure its download has finished and reopen the picker. Osaurus can show an older list for about a minute. Osaurus for Windows 1.0.5 also paused provider retries for about 30 seconds after some lookup failures, including after a forced helper stop. The helper retries discovery while Osaurus catches up.
 
 ## Stop and resume the helper
@@ -65,7 +67,7 @@ $AssistScripts = Join-Path $AssistRoot 'app\scripts'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $AssistScripts 'Status.ps1') -RootPath $AssistRoot -Json
 ```
 
-Status shows the watcher, tray, server, model and idle policy. Starting with 0.1.7, `update_status` and `update_version` show the watcher's latest update state and any offered version. The `logs` folder under your installation contains startup and shutdown details. If the server does not follow the app, check that the Store app is running in the same Windows session and that automatic management is enabled. [Installation and model support](support-and-troubleshooting.md)
+Status shows the watcher, tray, server, model, and idle policy. `update_status` and `update_version` show the watcher's latest update state and any offered version. Preview-capable builds also report `update_channel`, `preview_run_number`, and `preview_commit`. The `logs` folder under your installation contains startup and shutdown details. If the server does not follow the app, check that the Store app is running in the same Windows session and that automatic management is enabled. [Installation and model support](support-and-troubleshooting.md)
 
 ## Live verification on the test laptop
 
