@@ -23,6 +23,7 @@ class TrayMenuTests(unittest.TestCase):
         self.api.AppendMenuW.assert_has_calls([
             mock.call(100, tray.MF_GRAYED, 0, "NPU Hybrid — Ready"),
             mock.call(200, tray.MF_CHECKED, tray.TOGGLE_EXPERIMENTS, "Show experimental models"),
+            mock.call(200, 0, tray.TOGGLE_PREVIEW, "Follow main previews"),
             mock.call(100, tray.MF_POPUP, 200, "Advanced"),
         ])
         self.api.DestroyMenu.assert_called_once_with(100)
@@ -52,6 +53,17 @@ class TrayMenuTests(unittest.TestCase):
 
         self.api.AppendMenuW.assert_any_call(100, 0, tray.INSTALL_UPDATE, "Install update 0.1.7")
         self.assertEqual(self.indicator.take_update_request(), ("install", "0.1.7"))
+        self.assertIsNone(self.indicator.take_update_request())
+
+    def test_preview_menu_shows_opt_in_and_waits_for_automatic_install(self):
+        self.indicator.update_preview(True)
+        self.indicator.update_release("preview_waiting", "52")
+        self.api.TrackPopupMenu.return_value = tray.TOGGLE_PREVIEW
+        self.indicator._menu(50, (300, 400))
+
+        self.api.AppendMenuW.assert_any_call(200, tray.MF_CHECKED, tray.TOGGLE_PREVIEW, "Follow main previews")
+        self.assertTrue(self.indicator.take_preview_toggle())
+        self.assertFalse(self.indicator.take_preview_toggle())
         self.assertIsNone(self.indicator.take_update_request())
 
     def test_update_menu_shows_progress_without_queuing_duplicate_install(self):

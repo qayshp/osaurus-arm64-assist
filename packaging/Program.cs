@@ -17,23 +17,30 @@ internal static class Program
 
         bool verifyOnly = arguments is ["--verify-payload"];
         bool licensesOnly = arguments is ["--licenses"];
+        bool previewUpdate = false;
         string? pythonPath = null;
         string? rootPath = null;
         if (!verifyOnly && !licensesOnly)
         {
-            if (arguments.Length % 2 != 0)
+            for (int index = 0; index < arguments.Length; index++)
             {
-                PrintUsage();
-                return 2;
-            }
-            for (int index = 0; index < arguments.Length; index += 2)
-            {
-                string value = arguments[index + 1];
-                if (!string.IsNullOrWhiteSpace(value) && arguments[index] == "--python" && pythonPath is null)
+                string option = arguments[index];
+                if (option == "--preview-update" && !previewUpdate)
+                {
+                    previewUpdate = true;
+                    continue;
+                }
+                if (index + 1 >= arguments.Length || string.IsNullOrWhiteSpace(arguments[index + 1]))
+                {
+                    PrintUsage();
+                    return 2;
+                }
+                string value = arguments[++index];
+                if (option == "--python" && pythonPath is null)
                 {
                     pythonPath = value;
                 }
-                else if (!string.IsNullOrWhiteSpace(value) && arguments[index] == "--root" && rootPath is null)
+                else if (option == "--root" && rootPath is null)
                 {
                     rootPath = value;
                 }
@@ -44,8 +51,14 @@ internal static class Program
                 }
             }
         }
+        if (previewUpdate && (rootPath is null || pythonPath is not null))
+        {
+            Console.Error.WriteLine("A preview update requires an existing --root and uses its installed Python environment.");
+            return 2;
+        }
 
         bool install = !verifyOnly && !licensesOnly;
+        bool interactive = install && !previewUpdate && !Console.IsInputRedirected;
         try
         {
             if (!OperatingSystem.IsWindows() || RuntimeInformation.OSArchitecture != Architecture.Arm64 ||
@@ -71,7 +84,7 @@ internal static class Program
                 Console.WriteLine("Install or update the NPU Hybrid helper for the current Windows user.");
                 Console.WriteLine("Install Osaurus for Windows and native ARM64 Python 3.11 or newer before setup.");
                 Console.WriteLine("Setup uses the internet for Python dependencies and the pinned Qualcomm runtime.");
-                if (!Console.IsInputRedirected)
+                if (interactive)
                 {
                     Console.Write("Press Enter to continue, or Ctrl+C to cancel. ");
                     Console.ReadLine();
@@ -83,8 +96,16 @@ internal static class Program
             {
                 archive.ExtractToDirectory(stagingDirectory);
                 CheckPayload(stagingDirectory);
-                int status = RunPowerShell(stagingDirectory, verifyOnly, pythonPath, rootPath);
-                if (status != 0)
+                int status = RunPowerShell(stagingDirectory, verifyOnly, previewUpdate, pythonPath, rootPath);
+                if (previewUpdate && status == 75)
+                {
+                    Console.WriteLine("Preview setup deferred.");
+                }
+                else if (previewUpdate && status == 76)
+                {
+                    Console.WriteLine("Preview setup needs an interactive upgrade.");
+                }
+                else if (status != 0)
                 {
                     Console.Error.WriteLine(verifyOnly
                         ? $"Payload verification failed (PowerShell exit code {status})."
@@ -124,7 +145,7 @@ internal static class Program
         }
         finally
         {
-            if (install && !Console.IsInputRedirected)
+            if (interactive)
             {
                 Console.Write("Press Enter to close setup. ");
                 Console.ReadLine();
@@ -138,6 +159,7 @@ internal static class Program
         Console.WriteLine("Command-line options");
         Console.WriteLine("  --python <path>      Use a specific native ARM64 Python executable.");
         Console.WriteLine("  --root <path>        Update an existing helper installation at this path.");
+        Console.WriteLine("  --preview-update     Update an opted-in installation at --root without a setup prompt.");
         Console.WriteLine("  --verify-payload     Verify the packaged files without running setup.");
         Console.WriteLine("  --licenses           Show the packaged license and third-party notices.");
     }
@@ -156,7 +178,7 @@ internal static class Program
     {
         foreach (string file in new[]
         {
-            "Invoke-Installer.ps1", "scripts/Install.ps1", "scripts/Connect-Osaurus.ps1",
+            "Invoke-Installer.ps1", "scripts/Install.ps1", "scripts/Install-Preview.ps1", "scripts/Connect-Osaurus.ps1",
             "scripts/ShellRegistration.ps1", "scripts/Start-AutoStart.ps1", "scripts/Uninstall.ps1",
             "src/osaurus_arm64_assist/tray.py", "src/osaurus_arm64_assist/updates.py",
             "pyproject.toml", "requirements.lock", "runtime.lock.json",
@@ -170,7 +192,7 @@ internal static class Program
         }
     }
 
-    private static int RunPowerShell(string stagingDirectory, bool verifyOnly, string? pythonPath, string? rootPath)
+    private static int RunPowerShell(string stagingDirectory, bool verifyOnly, bool previewUpdate, string? pythonPath, string? rootPath)
     {
         // The native system PowerShell is available on Windows without a separate install.
         // Setting a policy for this process leaves user and machine policies untouched.
@@ -180,6 +202,7 @@ internal static class Program
             // Osaurus can be launched by setup and remain open after the payload is removed.
             WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             UseShellExecute = false,
+            CreateNoWindow = previewUpdate,
         };
         // Let Windows PowerShell build its own module paths when setup is launched from PowerShell 7.
         start.Environment.Remove("PSModulePath");
@@ -194,6 +217,10 @@ internal static class Program
         if (verifyOnly)
         {
             start.ArgumentList.Add("-VerifyPayload");
+        }
+        if (previewUpdate)
+        {
+            start.ArgumentList.Add("-PreviewUpdate");
         }
         if (pythonPath is not null)
         {

@@ -11,7 +11,7 @@ import time
 from urllib.parse import urlsplit
 import uuid
 
-from . import __version__, config as configuration, updates
+from . import __version__, config as configuration, preview, updates
 from .catalog import set_show_experimental_models, show_experimental_models
 from .idle_policy import IdlePolicyError, discover_endpoint
 from .osaurus_sync import MAX_BYTES, SyncError, read_json as read_osaurus_json
@@ -423,6 +423,12 @@ def watch(config_path):
     record = {"product": PRODUCT, "installation_id": installation_id, "instance_id": instance,
               "config_path": str(config_path), **identity}
     previous = None
+    preview_enabled = False
+    try:
+        preview_build = preview.installed(root)
+    except (OSError, updates.UpdateError) as error:
+        preview_build = None
+        print(f"Preview build status unavailable: {error}")
     quit_requested = quit_completed = False
     try:
         configuration.atomic_json(state_path, {**record, "status": "starting", "app_state": "unknown",
@@ -463,7 +469,19 @@ def watch(config_path):
                               "last_error": "server_stop_pending"}
                 else:
                     if updater:
-                        updater.step(time.monotonic(), indicator.take_update_request())
+                        try:
+                            configured_preview = preview.enabled(root, installation_id)
+                            if indicator.take_preview_toggle() is True:
+                                action = "disable" if configured_preview else "enable"
+                                configured_preview = preview.configure(config_path, action)["update_channel"] == "preview"
+                            if preview_enabled != configured_preview:
+                                updater = (preview.PreviewController(root, installation_id, __version__)
+                                           if configured_preview else UpdateController(root))
+                                preview_enabled = configured_preview
+                                indicator.update_preview(preview_enabled)
+                            updater.step(time.monotonic(), indicator.take_update_request())
+                        except (OSError, updates.UpdateError) as error:
+                            print(f"Preview setting or update unavailable: {error}")
                         indicator.update_release(updater.state, updater.version)
                     if indicator and indicator.take_toggle_request():
                         try:
@@ -481,7 +499,10 @@ def watch(config_path):
                 update_indicator(indicator, update["status"], controller.model_ready, advanced)
             update.update(show_experimental_models=advanced, tray_registered=bool(indicator and indicator.registered))
             if updater:
-                update.update(update_status=updater.state, update_version=updater.version)
+                update.update(update_status=updater.state, update_version=updater.version,
+                              update_channel="preview" if preview_enabled else "release",
+                              preview_run_number=preview_build.number if preview_build else None,
+                              preview_commit=preview_build.commit if preview_build else None)
             if update != previous:
                 configuration.atomic_json(state_path, {**record, **update})
                 previous = update

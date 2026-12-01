@@ -2,7 +2,10 @@
 [CmdletBinding()]
 param(
     [string]$Version,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [string]$PreviewRunNumber,
+    [string]$PreviewRunId,
+    [string]$PreviewCommit
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -23,6 +26,27 @@ if ($Version -and $Version -cne $packageVersion) {
     throw "Requested version $Version does not match package version $packageVersion."
 }
 if (-not $IsWindows) { throw 'Run this build on Windows.' }
+
+$previewParameters = @($PSBoundParameters.Keys | Where-Object { $_ -in 'PreviewRunNumber', 'PreviewRunId', 'PreviewCommit' })
+$previewManifest = $null
+if ($previewParameters.Count) {
+    if ($previewParameters.Count -ne 3) { throw 'Supply the preview run number, run ID, and commit together.' }
+    $runNumber = 0L
+    $runId = 0L
+    if ($PreviewRunNumber -notmatch '\A[1-9][0-9]{0,18}\z' -or -not [long]::TryParse($PreviewRunNumber, [ref]$runNumber) -or
+        $PreviewRunId -notmatch '\A[1-9][0-9]{0,18}\z' -or -not [long]::TryParse($PreviewRunId, [ref]$runId) -or
+        $PreviewCommit -cnotmatch '\A[0-9a-f]{40}\z') {
+        throw 'Invalid preview build identity.'
+    }
+    if ((& git -C $repo rev-parse HEAD) -cne $PreviewCommit) { throw 'Preview commit does not match checked-out HEAD.' }
+    $previewManifest = [ordered]@{
+        schema_version = 1
+        run_number = $runNumber
+        run_id = $runId
+        commit = $PreviewCommit
+        version = $packageVersion
+    }
+}
 
 $workspace = [IO.Directory]::CreateTempSubdirectory('osaurus-assist-build-')
 $packages = Join-Path $workspace.FullName 'packages'
@@ -45,8 +69,8 @@ try {
     $runtimeVersion = $projectXml.Project.PropertyGroup.RuntimeFrameworkVersion
     $runtimePack = Join-Path $packages "microsoft.netcore.app.runtime.win-arm64/$runtimeVersion"
 
-    # Only tracked source files participate in packaging. The fixed ZIP timestamp
-    # and ordinal filename order keep the payload independent of the checkout time.
+    # Package tracked source and the generated preview manifest, if requested.
+    # Fixed ZIP timestamps and ordinal filename order keep packaging reproducible.
     $paths = @(
         & git -C $repo -c core.quotePath=false ls-files -- docs scripts src pyproject.toml requirements.lock README.md LICENSE THIRD_PARTY_NOTICES.md CONTRIBUTING.md runtime.lock.json |
             Where-Object { $_ -notlike 'scripts/Test-*.ps1' -and $_ -ne 'scripts/test_loopback_http.py' }
@@ -56,6 +80,12 @@ try {
     $files.Add('Invoke-Installer.ps1', (Join-Path $PSScriptRoot 'Invoke-Installer.ps1'))
     foreach ($notice in @('LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT')) {
         $files.Add("dotnet/$notice", (Join-Path $runtimePack $notice))
+    }
+    if ($previewManifest) {
+        $previewFile = Join-Path $workspace.FullName 'preview-build.json'
+        $json = $previewManifest | ConvertTo-Json -Compress
+        [IO.File]::WriteAllText($previewFile, "$json`n", [Text.UTF8Encoding]::new($false))
+        $files.Add('preview-build.json', $previewFile)
     }
     $date = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
     $archive = [IO.Compression.ZipFile]::Open($payload, [IO.Compression.ZipArchiveMode]::Create)
@@ -90,6 +120,7 @@ try {
     $null = [IO.Directory]::CreateDirectory($destination)
     $installer = Join-Path $destination "OsaurusArm64Assist-$packageVersion-win-arm64.exe"
     Copy-Item -LiteralPath $exe -Destination $installer -Force
+    if ($previewManifest) { Copy-Item -LiteralPath $previewFile -Destination $destination -Force }
     Write-Output "Built $installer"
 } finally {
     Pop-Location

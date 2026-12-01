@@ -72,7 +72,11 @@ class AssistServer(ThreadingHTTPServer):
         self.manager = manager
         self.instance_id = instance_id or str(uuid.uuid4())
         self.catalog_visible = True
+        self.update_token, self.update_deadline = None, 0
         super().__init__(address, Handler)
+
+    def update_reserved(self):
+        return self.update_token is not None and time.monotonic() < self.update_deadline
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -222,6 +226,21 @@ class Handler(BaseHTTPRequestHandler):
                 self.error(401, "A valid companion API key is required", "authentication_error"); return
             path = urlsplit(self.path).path.rstrip("/")
             body = self.read_body()
+            if path in ("/admin/update/reserve", "/admin/update/release"):
+                token = body.get("token") if isinstance(body, dict) else None
+                if not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", token):
+                    raise ValueError("Expected a preview update reservation token.")
+                acquired = manager.lock.acquire(blocking=False)
+                if not acquired or (self.server.update_reserved() and self.server.update_token != token):
+                    self.error(409, "The helper is busy. Try the preview update again later.")
+                    return
+                if path.endswith("/reserve"):
+                    self.server.update_token, self.server.update_deadline = token, time.monotonic() + 120
+                    self.send_json(200, {"reserved": True})
+                else:
+                    self.server.update_token, self.server.update_deadline = None, 0
+                    self.send_json(200, {"reserved": False})
+                return
             if path == "/admin/catalog/visibility":
                 if not isinstance(body, dict) or set(body) != {"visible"} or type(body["visible"]) is not bool:
                     raise ValueError("visible must be a boolean")
@@ -253,6 +272,8 @@ class Handler(BaseHTTPRequestHandler):
                 acquired = manager.lock.acquire(blocking=False)
                 if not acquired:
                     self.error(429, "One model request is already running; retry after it completes", "rate_limit_error"); return
+                if self.server.update_reserved():
+                    self.error(503, "The helper is applying a preview update. Retry shortly."); return
                 api_started = time.perf_counter()
                 report = manager.benchmark(profile, request)
                 report["api_seconds"] = time.perf_counter()-api_started
@@ -284,6 +305,8 @@ class Handler(BaseHTTPRequestHandler):
             acquired = manager.lock.acquire(blocking=False)
             if not acquired:
                 self.error(429, "One model request is already running; retry after it completes", "rate_limit_error"); return
+            if self.server.update_reserved():
+                self.error(503, "The helper is applying a preview update. Retry shortly."); return
             api_started = time.perf_counter()
             if not proxy and hasattr(manager, "native_admission"):
                 residency_reason = manager.native_admission(profile, config)

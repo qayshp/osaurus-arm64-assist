@@ -257,6 +257,22 @@ class ServerContractTests(unittest.TestCase):
         self.assertEqual(len(contents), 1)
         self.assertEqual(json.loads(contents[0]), {"city": "東京"})
 
+    def test_preview_reservation_waits_for_idle_then_pauses_new_chat(self):
+        reservation = {"token": "00000000-aaaa-bbbb-cccc-111111111111"}
+        with self.manager.lock:
+            response, _ = self.post(reservation, path="/admin/update/reserve")
+            self.assertEqual(response.status, 409)
+        response, body = self.post(reservation, path="/admin/update/reserve")
+        self.assertEqual((response.status, json.loads(body)), (200, {"reserved": True}))
+        response, _ = self.post()
+        self.assertEqual(response.status, 503)
+        response, _ = self.post({"token": "ffffffff-aaaa-bbbb-cccc-111111111111"}, path="/admin/update/release")
+        self.assertEqual(response.status, 409)
+        response, body = self.post(reservation, path="/admin/update/release")
+        self.assertEqual((response.status, json.loads(body)), (200, {"reserved": False}))
+        response, _ = self.post()
+        self.assertEqual(response.status, 200)
+
     def test_busy_request_returns_429_while_health_remains_responsive(self):
         self.manager.pause = True
         result = []

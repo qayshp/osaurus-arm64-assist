@@ -1,14 +1,44 @@
 [CmdletBinding(SupportsShouldProcess=$true)]
-param([string]$RootPath, [string]$PythonPath, [string]$RuntimeArchive, [string]$ConfigBackup, [switch]$ConnectOsaurus, [switch]$NoAutoStart)
+param([string]$RootPath, [string]$PythonPath, [string]$RuntimeArchive, [string]$ConfigBackup,
+    [switch]$ConnectOsaurus, [switch]$NoAutoStart, [switch]$PreviewUpdate)
 $ErrorActionPreference = 'Stop'
 $sourceRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'ShellRegistration.ps1')
+function Copy-AssistApp {
+    param([Parameter(Mandatory=$true)][string]$Destination)
+    New-Item -ItemType Directory -Path $Destination | Out-Null
+    foreach ($name in @('pyproject.toml','requirements.lock','README.md','LICENSE','THIRD_PARTY_NOTICES.md',
+        'CONTRIBUTING.md','runtime.lock.json','preview-build.json','src','docs')) {
+        $item = Join-Path $sourceRoot $name
+        if (Test-Path -LiteralPath $item) { Copy-Item -LiteralPath $item -Destination $Destination -Recurse -Force }
+    }
+    # Keep benchmark data and test runners in the source checkout.
+    $installedScripts = Join-Path $Destination 'scripts'
+    New-Item -ItemType Directory -Path $installedScripts | Out-Null
+    foreach ($name in @(
+        'Common.ps1', 'Connect-Osaurus.ps1', 'Disable-AutoStart.ps1', 'Disconnect-Osaurus.ps1',
+        'Doctor.ps1', 'Enable-AutoStart.ps1', 'Install-DspPackage.ps1', 'Install-Preview.ps1',
+        'Install.ps1', 'python_probe.py', 'ShellRegistration.ps1', 'Start-AutoStart.ps1',
+        'Start.ps1', 'Status.ps1', 'Stop-AutoStart.ps1', 'Stop.ps1', 'Uninstall.ps1'
+    )) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $installedScripts -Force
+    }
+}
 $root = Resolve-AssistRoot $RootPath
 if (-not [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows) -or
     [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne 'Arm64') { throw 'This package requires Windows on ARM64.' }
 if ($root.Equals([IO.Path]::GetFullPath($sourceRoot).TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { throw 'Install into a dedicated directory, not the source checkout.' }
 if ([IO.Path]::GetFullPath($sourceRoot).StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Run Install.ps1 from a source checkout outside the installation directory.' }
+if ($PreviewUpdate) {
+    if (-not $RootPath -or $PythonPath -or $RuntimeArchive -or $ConfigBackup -or $ConnectOsaurus -or $NoAutoStart) {
+        throw 'Preview setup requires an existing installation and keeps its current configuration.'
+    }
+    $null = Assert-AssistInstallation $root
+    if (-not $PSCmdlet.ShouldProcess($root, 'Apply unattended preview build')) { return }
+    . (Join-Path $PSScriptRoot 'Install-Preview.ps1')
+    exit (Invoke-AssistPreviewInstall -RootPath $root -SourceRoot $sourceRoot)
+}
 $python = Get-AssistPython $PythonPath
 $lock = Read-AssistJson (Join-Path $sourceRoot 'runtime.lock.json')
 if (Test-Path -LiteralPath $root) {
@@ -74,21 +104,7 @@ $app = [IO.Path]::GetFullPath((Join-Path $root 'app'))
 if (-not $app.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Application path escaped the owned installation.' }
 Assert-AssistNoReparsePoints $app
 Remove-Item -LiteralPath $app -Recurse -Force
-New-Item -ItemType Directory -Path $app | Out-Null
-foreach ($name in @('pyproject.toml','requirements.lock','README.md','LICENSE','THIRD_PARTY_NOTICES.md','CONTRIBUTING.md','runtime.lock.json','src','docs')) {
-    $item = Join-Path $sourceRoot $name
-    if (Test-Path -LiteralPath $item) { Copy-Item -LiteralPath $item -Destination $app -Recurse -Force }
-}
-# Keep benchmark data and test runners in the source checkout.
-$installedScripts = Join-Path $app 'scripts'
-New-Item -ItemType Directory -Path $installedScripts | Out-Null
-foreach ($name in @(
-    'Common.ps1', 'Connect-Osaurus.ps1', 'Disable-AutoStart.ps1', 'Disconnect-Osaurus.ps1',
-    'Doctor.ps1', 'Enable-AutoStart.ps1', 'Install-DspPackage.ps1', 'Install.ps1', 'python_probe.py',
-    'ShellRegistration.ps1', 'Start-AutoStart.ps1', 'Start.ps1', 'Status.ps1', 'Stop-AutoStart.ps1', 'Stop.ps1', 'Uninstall.ps1'
-)) {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $installedScripts -Force
-}
+Copy-AssistApp $app
 $venv = Join-Path $root '.venv'
 Assert-AssistPathAncestors $venv
 if (-not (Test-Path -LiteralPath (Join-Path $venv 'Scripts/python.exe'))) { Invoke-AssistPython $python @('-I','-m','venv',$venv) }

@@ -21,9 +21,18 @@ jobs:
           global-json-file: packaging/global.json
       - name: Build and verify installer
         shell: pwsh
+        env:
+          INCLUDE_PREVIEW_BUILD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.workflow_ref == format('{0}/.github/workflows/checks.yml@refs/heads/main', github.repository) }}
         run: |
           $output = Join-Path $PWD 'dist/release'
-          ./packaging/Build-Installer.ps1 -OutputDirectory $output
+          $build = @{ OutputDirectory = $output }
+          $preview = $env:INCLUDE_PREVIEW_BUILD -ceq 'true'
+          if ($preview) {
+            $build.PreviewRunNumber = $env:GITHUB_RUN_NUMBER
+            $build.PreviewRunId = $env:GITHUB_RUN_ID
+            $build.PreviewCommit = $env:GITHUB_SHA
+          }
+          ./packaging/Build-Installer.ps1 @build
           $installers = @(Get-ChildItem -LiteralPath $output -Filter '*-win-arm64.exe' -File)
           if ($installers.Count -ne 1) { throw 'Expected exactly one Windows ARM64 installer.' }
           $installer = $installers[0]
@@ -37,10 +46,15 @@ jobs:
           }
           $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($installer.Name)" | Set-Content -LiteralPath "$($installer.FullName).sha256" -Encoding ascii
+          $manifest = Join-Path $output 'preview-build.json'
+          if ((Test-Path -LiteralPath $manifest -PathType Leaf) -ne $preview) {
+            throw 'Unexpected preview build manifest state.'
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: osaurus-arm64-assist-windows-arm64
           path: |
             dist/release/*-win-arm64.exe
             dist/release/*-win-arm64.exe.sha256
+            dist/release/preview-build.json
           if-no-files-found: error

@@ -19,7 +19,7 @@ NIM_ADD, NIM_MODIFY, NIM_DELETE, NIM_SETFOCUS, NIM_SETVERSION = range(5)
 NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_GUID, NIF_SHOWTIP = 1, 2, 4, 0x20, 0x80
 MF_GRAYED, MF_CHECKED, MF_POPUP, MF_SEPARATOR = 1, 8, 0x10, 0x800
 TPM_RIGHTBUTTON, TPM_RETURNCMD = 2, 0x100
-TOGGLE_EXPERIMENTS, QUIT_HELPER, CHECK_UPDATE, INSTALL_UPDATE = 1, 2, 3, 4
+TOGGLE_EXPERIMENTS, QUIT_HELPER, CHECK_UPDATE, INSTALL_UPDATE, TOGGLE_PREVIEW = 1, 2, 3, 4, 5
 DEFAULT_ICON_ID = uuid.UUID("16ac5eb7-a16c-4673-a8c3-d9cc09ff5aad")
 
 # Stock Windows icons serve as a fallback if custom artwork fails to load.
@@ -41,6 +41,9 @@ UPDATE_STATUS = {
     "launching": "Opening verified setup…",
     "setup_opened": "Update setup opened",
     "launch_failed": "Update setup could not start",
+    "preview_waiting": "Preview ready. Waiting for the helper to be idle.",
+    "preview_install_failed": "Preview setup failed. See preview-setup.log.",
+    "preview_manual": "Open the installer to update dependencies.",
 }
 UPDATE_BUSY = {"checking", "downloading", "launching"}
 
@@ -122,6 +125,7 @@ class TrayIndicator:
         self._status, self._advanced = "waiting", False
         self._closed = self._toggle_requested = self._quit_requested = False
         self._update_state, self._update_version, self._update_request = "idle", None, None
+        self._preview = self._preview_toggle = False
         self._window = self._api = None
         self._icons = {}
         self._registered = self._version4 = False
@@ -156,6 +160,19 @@ class TrayIndicator:
             self._quit_requested = False
             return requested
 
+    def take_preview_toggle(self) -> bool:
+        with self._lock:
+            requested = self._preview_toggle
+            self._preview_toggle = False
+            return requested
+
+    def update_preview(self, enabled):
+        with self._lock:
+            changed = enabled != self._preview
+            self._preview = enabled
+            if not self._closed and self._window and changed:
+                self._api.PostMessageW(self._window, UPDATE_ICON, 0, 0)
+
     def update_release(self, state, version):
         with self._lock:
             changed = (state, version) != (self._update_state, self._update_version)
@@ -189,13 +206,15 @@ class TrayIndicator:
         with self._lock:
             label, shape, fallback = STATES.get(self._status, STATES["error"])
             registered = self._registered
-            update_state, update_version = self._update_state, self._update_version
+            update_state, update_version, preview = self._update_state, self._update_version, self._preview
         data = self._icon_data(hwnd)
         data.uFlags |= NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP
         data.uCallbackMessage = TRAY_EVENT
         data.hIcon = self._icons.get(shape) or self._api.LoadIconW(None, fallback)
         tip = f"NPU Hybrid — {label}"
-        if update_version and update_state not in UPDATE_BUSY:
+        if preview:
+            tip += " · Main preview"
+        elif update_version and update_state not in UPDATE_BUSY:
             tip += f" · Update {update_version} available"
         data.szTip = tip
         notify = self._api.Shell_NotifyIconW
@@ -213,7 +232,7 @@ class TrayIndicator:
         with self._lock:
             label = STATES.get(self._status, STATES["error"])[0]
             advanced = self._advanced
-            update_state, update_version = self._update_state, self._update_version
+            update_state, update_version, preview = self._update_state, self._update_version, self._preview
         api = self._api
         menu = api.CreatePopupMenu()
         if not menu:
@@ -227,15 +246,18 @@ class TrayIndicator:
             api.AppendMenuW(menu, MF_GRAYED, 0, f"NPU Hybrid — {label}")
             api.AppendMenuW(submenu, MF_CHECKED if advanced else 0, TOGGLE_EXPERIMENTS,
                             "Show experimental models")
+            api.AppendMenuW(submenu, MF_CHECKED if preview else 0, TOGGLE_PREVIEW, "Follow main previews")
             if not api.AppendMenuW(menu, MF_POPUP, submenu, "Advanced"):
                 return
             submenu = None  # The parent menu now owns it.
             api.AppendMenuW(menu, MF_SEPARATOR, 0, None)
             update_label = UPDATE_STATUS.get(update_state)
+            if preview and update_state == "current":
+                update_label = "Main preview is up to date"
             if update_label:
                 api.AppendMenuW(menu, MF_GRAYED, 0, update_label)
             if update_state not in UPDATE_BUSY:
-                if update_version:
+                if update_version and not preview:
                     api.AppendMenuW(menu, 0, INSTALL_UPDATE, f"Install update {update_version}")
                 api.AppendMenuW(menu, 0, CHECK_UPDATE, "Check for updates")
             api.AppendMenuW(menu, MF_SEPARATOR, 0, None)
@@ -256,11 +278,13 @@ class TrayIndicator:
                     return
                 if action == TOGGLE_EXPERIMENTS:
                     self._toggle_requested = True
+                elif action == TOGGLE_PREVIEW:
+                    self._preview_toggle = True
                 elif action == QUIT_HELPER:
                     self._quit_requested = True
                 elif action == CHECK_UPDATE and update_state not in UPDATE_BUSY:
                     self._update_request = ("check", None)
-                elif action == INSTALL_UPDATE and update_version and update_state not in UPDATE_BUSY:
+                elif action == INSTALL_UPDATE and update_version and not preview and update_state not in UPDATE_BUSY:
                     self._update_request = ("install", update_version)
         finally:
             self._menu_open = False

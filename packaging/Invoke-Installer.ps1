@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$PythonPath, [string]$RootPath, [switch]$VerifyPayload)
+param([string]$PythonPath, [string]$RootPath, [switch]$VerifyPayload, [switch]$PreviewUpdate)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $scripts = Join-Path $PSScriptRoot 'scripts'
@@ -21,6 +21,12 @@ if ($VerifyPayload) {
 }
 
 . (Join-Path $scripts 'Common.ps1')
+if ($PreviewUpdate) {
+    if (-not $RootPath -or $PythonPath) { throw 'A preview update requires an owned RootPath and its installed Python.' }
+    $owned = Assert-AssistInstallation (Resolve-AssistRoot $RootPath)
+    & $install -RootPath $owned -PreviewUpdate
+    exit $LASTEXITCODE
+}
 # Check the app prerequisite before modifying an installation.
 $null = Get-AssistOsaurus
 $arguments = @{}

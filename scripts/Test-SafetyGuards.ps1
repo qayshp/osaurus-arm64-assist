@@ -3,6 +3,7 @@ param()
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'ShellRegistration.ps1')
+. (Join-Path $PSScriptRoot 'Install-Preview.ps1')
 $base = Join-Path ([IO.Path]::GetTempPath()) ('OsaurusAssistSafety-' + [guid]::NewGuid().ToString())
 $root = Join-Path $base 'install'
 $outside = Join-Path $base 'outside'
@@ -34,7 +35,8 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Common.ps1') -Destination $fixtureCommon
     Add-Content -LiteralPath $fixtureCommon -Value "`nfunction Get-AssistOsaurus { return 'fixture only' }"
     [IO.File]::WriteAllText((Join-Path $payloadScripts 'Install.ps1'), @'
-param([string]$RootPath, [string]$PythonPath, [switch]$ConnectOsaurus)
+param([string]$RootPath, [string]$PythonPath, [switch]$ConnectOsaurus, [switch]$PreviewUpdate)
+if ($PreviewUpdate) { exit 75 }
 [pscustomobject]@{root=$RootPath;python=$PythonPath;connect=$ConnectOsaurus.IsPresent;connect_bound=$PSBoundParameters.ContainsKey('ConnectOsaurus')}
 '@)
     $setup = & $installerEntry
@@ -43,6 +45,24 @@ param([string]$RootPath, [string]$PythonPath, [switch]$ConnectOsaurus)
     $upgrade = & $installerEntry -RootPath $root -PythonPath $fixturePython
     Assert-Test ($upgrade.root -eq $root -and $upgrade.python -eq $fixturePython -and -not $upgrade.connect_bound) 'explicit-root upgrade preserves connection choice'
     Assert-Refusal { & $installerEntry -RootPath $outside } 'explicit-root upgrade rejects an unowned directory'
+    Assert-Refusal { & $installerEntry -PreviewUpdate } 'preview installer requires an explicit root'
+    Assert-Refusal { & $installerEntry -RootPath $outside -PreviewUpdate } 'preview installer refuses an unowned directory'
+    Assert-Refusal { & $installerEntry -RootPath $root -PythonPath $fixturePython -PreviewUpdate } 'preview installer preserves the owned Python environment'
+    & $installerEntry -RootPath $root -PreviewUpdate
+    Assert-Test ($LASTEXITCODE -eq 75) 'preview installer forwards the deferred status'
+    $previewBuild = @{schema_version=1;run_number=4;run_id=41;commit=('a'*40);version='0.1.7'}
+    Write-AssistJson (Join-Path $payload 'preview-build.json') $previewBuild
+    $previewStatus = Invoke-AssistPreviewInstall -RootPath $root -SourceRoot $payload
+    Assert-Test ($previewStatus -eq 75) 'unattended setup defers without opt-in'
+    $preference = Join-Path $root 'state/preview-updates.json'
+    Write-AssistJson $preference @{schema_version=1;installation_id=[guid]::NewGuid().ToString();enabled=$true}
+    $previewStatus = Invoke-AssistPreviewInstall -RootPath $root -SourceRoot $payload
+    Assert-Test ($previewStatus -eq 75) 'an opt-in for a different installation cannot authorize preview setup'
+    Write-AssistJson $preference @{schema_version=1;installation_id=(Get-AssistInstallationId $root);enabled=$true}
+    New-Item -ItemType Directory -Path (Join-Path $root 'app') | Out-Null
+    Write-AssistJson (Join-Path $root 'app/preview-build.json') $previewBuild
+    $previewStatus = Invoke-AssistPreviewInstall -RootPath $root -SourceRoot $payload
+    Assert-Test ($previewStatus -eq 0) 'reapplying the installed preview is a no-op'
     Assert-Refusal { Resolve-AssistRoot ([IO.Path]::GetPathRoot($root)) } 'drive root refused'
     Assert-Refusal { Resolve-AssistRoot $env:USERPROFILE } 'profile root refused'
     $alias = Join-Path $base 'alias'

@@ -6,7 +6,8 @@ $root = Assert-AssistInstallation (Resolve-AssistRoot $RootPath)
 $statePath = Join-Path $root 'state/server.json'
 $result = [ordered]@{installed=$true;root=$root;running=$false;healthy=$false;model_ready=$false;port=$null;pid=$null;identity_matches=$false;idle_policy=$null;model_sync=$null;
     auto_start=$true;startup_registered=$false;startup_user_disabled=$false;supervisor_running=$false;supervisor_status=$null;osaurus_app_state=$null;automatic_error=$null;
-    tray_registered=$false;show_experimental_models=$false;update_status=$null;update_version=$null}
+    tray_registered=$false;show_experimental_models=$false;update_status=$null;update_version=$null
+    update_channel=$null;preview_run_number=$null;preview_commit=$null}
 $config = Read-AssistJson (Join-Path $root 'config.json')
 if ($config.PSObject.Properties['auto_start']) { $result.auto_start=[bool]$config.auto_start }
 try {
@@ -28,6 +29,9 @@ if (Test-Path -LiteralPath $supervisorPath) {
             if ($supervisor.PSObject.Properties['show_experimental_models']) { $result.show_experimental_models=$supervisor.show_experimental_models -eq $true }
             if ($supervisor.PSObject.Properties['update_status']) { $result.update_status=$supervisor.update_status }
             if ($supervisor.PSObject.Properties['update_version']) { $result.update_version=$supervisor.update_version }
+            foreach ($property in @('update_channel','preview_run_number','preview_commit')) {
+                if ($supervisor.PSObject.Properties[$property]) { $result[$property] = $supervisor.$property }
+            }
             if ($supervisor.last_error) { $result.automatic_error=$supervisor.last_error }
         } elseif (-not $result.automatic_error) { $result.automatic_error='supervisor_identity_mismatch' }
     } catch { $result.automatic_error='supervisor_tracking_invalid' }

@@ -10,6 +10,7 @@ import urllib.request
 
 from . import __version__
 from . import config as settings
+from .updates import UpdateError
 
 
 def output(value, path=None):
@@ -74,6 +75,9 @@ def main(argv=None):
     serve = sub.add_parser("serve"); serve.add_argument("--config", type=Path, required=True)
     serve.add_argument("--host"); serve.add_argument("--port", type=int); serve.add_argument("--instance-id")
     watch = sub.add_parser("watch"); watch.add_argument("--config", type=Path, required=True)
+    preview = sub.add_parser("preview", help="View or change opt-in updates from successful main builds")
+    preview.add_argument("--config", type=Path, required=True)
+    preview.add_argument("operation", choices=("status", "enable", "disable"))
     doctor = sub.add_parser("doctor"); doctor.add_argument("--config", type=Path, required=True); doctor.add_argument("--json", action="store_true")
     models = sub.add_parser("models"); model_sub = models.add_subparsers(dest="operation", required=True)
     scan = model_sub.add_parser("discover"); scan.add_argument("--config", type=Path); scan.add_argument("--models-dir", type=Path)
@@ -108,6 +112,10 @@ def main(argv=None):
         if args.command == "watch":
             from .supervisor import watch
             watch(args.config)
+            return
+        if args.command == "preview":
+            from .preview import configure
+            output(configure(args.config, args.operation))
             return
         if args.command == "init":
             if args.config.exists():
@@ -219,7 +227,7 @@ def main(argv=None):
             output(report,args.output)
             if not report["arithmetic_correct"] or report.get("json_object_correct") is False or report.get("tool_correct") is False:
                 raise SystemExit(1)
-    except (ValueError,OSError,json.JSONDecodeError) as error:
+    except (ValueError,OSError,json.JSONDecodeError,UpdateError) as error:
         print(json.dumps({"error":str(error)},ensure_ascii=True),file=sys.stderr)
         raise SystemExit(2)
 
