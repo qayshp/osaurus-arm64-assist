@@ -114,13 +114,17 @@ function Get-AssistProcessIdentity {
     param([Parameter(Mandatory=$true)][int]$ProcessId)
     $process = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
     if (-not $process) { return $null }
-    $cim = Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction SilentlyContinue
-    if (-not $cim -or -not $cim.CommandLine) { return $null }
+    try {
+        $started = $process.StartTime
+        if ($started -isnot [DateTime]) { return $null }
+        $cim = Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction SilentlyContinue
+        if (-not $cim -or -not $cim.CommandLine -or $process.HasExited) { return $null }
+    } catch { return $null }
     $algorithm = [Security.Cryptography.SHA256]::Create()
     try { $hash = [BitConverter]::ToString($algorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes($cim.CommandLine))).Replace('-','').ToLowerInvariant() }
     finally { $algorithm.Dispose() }
     return [pscustomobject]@{
-        pid=$ProcessId; start_time_utc=$process.StartTime.ToUniversalTime().ToString('o')
+        pid=$ProcessId; start_time_utc=$started.ToUniversalTime().ToString('o')
         executable=$cim.ExecutablePath; command_line_sha256=$hash; command_line=$cim.CommandLine
     }
 }

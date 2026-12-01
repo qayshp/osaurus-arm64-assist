@@ -92,6 +92,23 @@ try {
     Remove-Item -LiteralPath (Join-Path $root 'state/server.json') -Force
 
     & {
+        $mockProcess = [pscustomobject]@{StartTime=[DateTime]::UtcNow;HasExited=$false}
+        $exitDuringLookup = $false
+        function Get-Process { return $mockProcess }
+        function Get-CimInstance {
+            if ($exitDuringLookup) {
+                $mockProcess.StartTime = $null
+                $mockProcess.HasExited = $true
+            }
+            return [pscustomobject]@{ExecutablePath='C:\fixture\pythonw.exe';CommandLine='pythonw.exe -I'}
+        }
+        $identity = Get-AssistProcessIdentity 50000000
+        Assert-Test ($identity.pid -eq 50000000) 'a running process has a readable identity'
+        $exitDuringLookup = $true
+        Assert-Test (-not (Test-AssistProcessIdentity $identity)) 'a process exiting during identity lookup does not abort shutdown'
+    }
+
+    & {
         $nativeCurrent=Get-Process -Id $PID
         $mockStarted=[DateTime]::UtcNow.AddMinutes(-1)
         $mockProcessSession=$nativeCurrent.SessionId

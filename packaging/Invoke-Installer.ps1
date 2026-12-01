@@ -23,9 +23,14 @@ if ($VerifyPayload) {
 . (Join-Path $scripts 'Common.ps1')
 if ($PreviewUpdate) {
     if (-not $RootPath -or $PythonPath) { throw 'A preview update requires an owned RootPath and its installed Python.' }
-    $owned = Assert-AssistInstallation (Resolve-AssistRoot $RootPath)
-    & $install -RootPath $owned -PreviewUpdate
-    exit $LASTEXITCODE
+    try {
+        $owned = Assert-AssistInstallation (Resolve-AssistRoot $RootPath)
+        & $install -RootPath $owned -PreviewUpdate
+        exit $LASTEXITCODE
+    } catch {
+        [Console]::Error.WriteLine("Preview setup stopped: $($_.Exception.Message)`n$($_.ScriptStackTrace)")
+        exit 1
+    }
 }
 # Check the app prerequisite before modifying an installation.
 $null = Get-AssistOsaurus

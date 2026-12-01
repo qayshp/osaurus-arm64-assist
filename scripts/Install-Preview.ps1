@@ -183,6 +183,7 @@ function Invoke-AssistPreviewInstall {
             }
         } catch {
             $updateError = $_
+            [Console]::Error.WriteLine("Preview update failed: $($updateError.Exception.Message)`n$($updateError.ScriptStackTrace)")
             try {
                 if ($attemptedRestart) {
                     & (Join-Path $PSScriptRoot 'Stop-AutoStart.ps1') -RootPath $root
@@ -203,7 +204,7 @@ function Invoke-AssistPreviewInstall {
                 if ($restartWatcher) { & (Join-Path $app 'scripts/Start-AutoStart.ps1') -RootPath $root }
             } catch {
                 $keepStage = $true
-                Write-Warning "Preview recovery could not complete. Previous setup files remain in $stage. $($_.Exception.Message)"
+                [Console]::Error.WriteLine("Preview recovery could not complete. Previous setup files remain in $stage. $($_.Exception.Message)`n$($_.ScriptStackTrace)")
             }
             throw $updateError
         }
