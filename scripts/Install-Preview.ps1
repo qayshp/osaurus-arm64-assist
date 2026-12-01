@@ -66,8 +66,9 @@ function Invoke-AssistPreviewInstall {
         $oldVersion = [string](Invoke-AssistPython $python @('-I','-m','osaurus_arm64_assist','--version'))
         if ([version]$build.version -lt [version]$oldVersion) { throw 'Preview setup cannot downgrade the helper package version.' }
         foreach ($filename in @('runtime.lock.json','requirements.lock')) {
-            if ((Get-FileHash -LiteralPath (Join-Path $app $filename)).Hash -cne
-                (Get-FileHash -LiteralPath (Join-Path $SourceRoot $filename)).Hash) {
+            $previousLock = [IO.File]::ReadAllText((Join-Path $app $filename)).Replace("`r`n", "`n")
+            $nextLock = [IO.File]::ReadAllText((Join-Path $SourceRoot $filename)).Replace("`r`n", "`n")
+            if ($previousLock -cne $nextLock) {
                 Write-Host "Preview setup needs an interactive upgrade because $filename changed."
                 return 76
             }

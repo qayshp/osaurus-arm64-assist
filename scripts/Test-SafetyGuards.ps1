@@ -152,3 +152,6 @@ if ($PreviewUpdate) { exit 75 }
         Remove-Item -LiteralPath $checked -Recurse -Force
     }
 }
+
+# Intentional installer failures leave LASTEXITCODE set even when their assertions pass.
+exit 0
