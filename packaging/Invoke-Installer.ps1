@@ -23,8 +23,8 @@ if ($VerifyPayload) {
 . (Join-Path $scripts 'Common.ps1')
 if ($PreviewUpdate) {
     if (-not $RootPath -or $PythonPath) { throw 'A preview update requires an owned RootPath and its installed Python.' }
+    $owned = Assert-AssistInstallation (Resolve-AssistRoot $RootPath)
     try {
-        $owned = Assert-AssistInstallation (Resolve-AssistRoot $RootPath)
         & $install -RootPath $owned -PreviewUpdate
         exit $LASTEXITCODE
     } catch {
