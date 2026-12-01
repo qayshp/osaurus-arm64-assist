@@ -1,6 +1,22 @@
-# Support boundary and reproducibility
+# Troubleshooting and supported hardware
 
 This is an experimental community companion for Windows ARM64 on Snapdragon. The historical acceleration evidence comes from one Snapdragon X Plus/Hexagon v73 Surface Laptop 7. It is not a universal NPU abstraction, an official Osaurus component, or proof of Intel/AMD NPU support.
+
+## Start here
+
+- **The tray icon is missing.** Look under the **^** arrow next to the Windows clock. If you chose **Quit Helper**, follow the [restart steps for your installer](automatic-lifecycle.md).
+- **Raptor does not appear under NPU Hybrid.** Open Osaurus, check that **Raptor 0.7 4B Q6_K** has downloaded, and give Osaurus a moment to refresh its model list. Reopen the model picker. The tray can report a ready server before Osaurus finishes refreshing.
+- **The first reply fails or takes a while.** Try a short question with the original Raptor model in Osaurus to check that the GGUF loads on CPU. Hybrid also needs enough free RAM for the handoff and a compatible production-signed DSP package. The first Hybrid reply includes model loading.
+- **The tray cannot find an update.** The tray offers only newer published releases with an installer and checksum. See [updating from the tray](releases.md#update-from-the-tray).
+
+For a default installation, open PowerShell and run the installed status script:
+
+```powershell
+$AssistRoot = Join-Path $env:LOCALAPPDATA 'OsaurusArm64Assist'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$AssistRoot\app\scripts\Status.ps1" -RootPath $AssistRoot -Json
+```
+
+Use the actual path for a custom installation. Run `Doctor.ps1` from the same folder to inspect runtime integrity and signed DSP registration. These checks help diagnose setup. A successful model test establishes NPU execution.
 
 ## Execution choices
 
@@ -30,7 +46,7 @@ The original Osaurus local API uses port 1337. A separately installed GenieX pro
 Reproducibility requires all of the following:
 
 1. **Windows ARM64 and an appropriate Snapdragon NPU stack.** Apply official manufacturer/Windows updates through their normal supported route. A different Qualcomm hardware-driver installer is not an inference-runtime dependency to apply casually.
-2. **Trusted signed DSP provisioning.** Catalog/INF registration may require administrator rights and is distinct from a per-user runtime folder. The historical success used a previously registered signed HTP package. Do not treat a ZIP checksum or valid catalog signature alone as proof that a fresh machine is provisioned to execute it.
+2. **Trusted signed DSP provisioning.** Catalog/INF registration may require administrator rights and is distinct from a per-user runtime folder. The tested Surface already had the production-signed GenieX 0.7 HTP package registered when the helper's pinned 0.11 runtime succeeded. A working model response on the NPU is the check for a fresh installation. [What was registered on the test laptop](experiment-history.md#official-updates-and-signed-runtime-provisioning)
 3. **A matched native runtime.** Use the lock file and official release assets. Keep host stubs, GGML libraries, HTP interface and DSP payload together. Do not copy a newer `.so` or DLL into an older bundle because the name matches.
 4. **An appropriate ARM64 Python/runtime environment.** Use the install script's prerequisite check and pinned dependencies. An x64 Python process is not a native ARM64 host for these DLLs.
 5. **A separately acquired compatible model.** Models are not included here. Record the exact GGUF hash and follow the publisher's license and access conditions.
@@ -86,7 +102,7 @@ Model discovery is refreshed automatically after the managed server becomes read
 
 ## What clean removal should preserve
 
-Uninstall only the companion's own provider registration, identified processes, owned login shortcut and installation directory. Verify process identity before stopping it and path containment before recursive deletion. Preserve user models, Osaurus conversations and settings, other providers, existing Osaurus shortcuts, other startup entries, device drivers, signed DSP provisioning and files outside the selected installation root. The default automatic lifecycle feature owns one per-user Startup shortcut; cleanup must be limited to that entry.
+The uninstaller removes the helper's own provider and credential, processes, installation folder and Windows registrations. It preserves model files, conversations, other providers, driver packages and signed DSP provisioning. Builds with Windows registration also remove the helper's Start and Installed apps entries. If an Osaurus agent or default still selects a helper model, select a different model there before uninstalling.
 
 If the user edited provider/configuration data after setup, removal should detect the change rather than blindly restoring an old global configuration. Reinstallation should use the lock file and a fresh owned environment, without requiring the original experiment workspace.
 
