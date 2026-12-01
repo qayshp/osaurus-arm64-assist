@@ -81,18 +81,19 @@ function Invoke-AssistPreviewInstall {
         # Build both wheels before pausing the watcher or swapping application files.
         $cache = Join-Path $root 'cache'
         Assert-AssistPathAncestors $cache
-        $stage = Join-Path $cache ('preview-setup-' + [guid]::NewGuid().ToString('N'))
+        # Keep the build paths short for setuptools' nested Windows wheel paths.
+        $stage = Join-Path $cache ('preview-setup-' + [guid]::NewGuid().ToString('N').Substring(0,12))
         New-Item -ItemType Directory -Path $stage | Out-Null
-        $stagedApp = Join-Path $stage 'new-app'
-        $previousApp = Join-Path $stage 'previous-app'
-        $previousSource = Join-Path $stage 'previous-source'
+        $stagedApp = Join-Path $stage 'new'
+        $previousApp = Join-Path $stage 'old'
+        $previousSource = Join-Path $stage 'src'
         Copy-AssistApp $stagedApp
         New-Item -ItemType Directory -Path $previousSource | Out-Null
         foreach ($item in @('pyproject.toml','README.md','LICENSE','src')) {
             Copy-Item -LiteralPath (Join-Path $app $item) -Destination $previousSource -Recurse
         }
-        $oldWheel = New-AssistPreviewWheel $python $previousSource (Join-Path $stage 'previous-wheel')
-        $newWheel = New-AssistPreviewWheel $python $stagedApp (Join-Path $stage 'new-wheel')
+        $oldWheel = New-AssistPreviewWheel $python $previousSource (Join-Path $stage 'old-whl')
+        $newWheel = New-AssistPreviewWheel $python $stagedApp (Join-Path $stage 'new-whl')
         $wheelName = [IO.Path]::GetFileName($newWheel)
         if (-not $wheelName.StartsWith(('osaurus_arm64_assist-' + $build.version + '-'), [StringComparison]::Ordinal)) {
             throw 'The packaged preview version does not match its build manifest.'

@@ -231,6 +231,9 @@ class ServerSyncTests(unittest.TestCase):
             with self.subTest(change=change):
                 response, raw = self.post(change)
                 self.assertEqual(response.status, 200, raw)
+                # Reading the HTTP body can finish before the server releases admission.
+                self.assertTrue(self.manager.lock.acquire(timeout=1))
+                self.manager.lock.release()
                 profile, posted = self.proxied[-1]
                 self.assertEqual(profile["_fallback_reason"], "unsupported_request_features")
                 for key, value in change.items():
