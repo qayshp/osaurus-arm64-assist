@@ -44,6 +44,7 @@ class ServerController:
         self.catalog_visible = None
         self.model_sync_status = None
         self.model_ready = False
+        self.last_reply = None
         self.last_refresh = float("-inf")
         self.log = (self.root / "logs" / "supervisor-commands.log").open("a", encoding="utf-8")
 
@@ -90,6 +91,7 @@ class ServerController:
 
     def running(self):
         self.model_ready = False
+        self.last_reply = None
         self.origin = self.catalog_visible = self.model_sync_status = None
         value = self._state()
         if not value:
@@ -107,6 +109,9 @@ class ServerController:
             self.origin = origin
             self.catalog_visible = health.get("catalog_visible")
             self.model_ready = health.get("model_ready") is True
+            reply = health.get("last_reply")
+            if isinstance(reply, str) and len(reply) <= 128 and reply.isprintable():
+                self.last_reply = reply
             sync = health.get("model_sync")
             self.model_sync_status = sync.get("status") if isinstance(sync, dict) else None
             if self.observed_instance != value["instance_id"]:
@@ -294,7 +299,7 @@ class LifecycleSupervisor:
         return {**result, "status": "stopping", "last_error": "server_stop_pending"}
 
 
-def update_indicator(indicator, status, model_ready, advanced):
+def update_indicator(indicator, status, model_ready, advanced, last_reply=None):
     if status == "running":
         state = "model_loaded" if model_ready else "ready"
     elif status in ("retry_wait", "detection_unknown", "error", "stopping"):
@@ -303,7 +308,7 @@ def update_indicator(indicator, status, model_ready, advanced):
         state = "starting"
     else:
         state = "waiting"
-    indicator.update(state, advanced=advanced)
+    indicator.update(state, advanced=advanced, last_reply=last_reply if status == "running" else None)
 
 
 class UpdateController:
@@ -496,7 +501,7 @@ def watch(config_path):
                 update = {"status": "error", "app_state": "unknown", "app_pids": [],
                           "last_error": "supervision_failed"}
             if indicator:
-                update_indicator(indicator, update["status"], controller.model_ready, advanced)
+                update_indicator(indicator, update["status"], controller.model_ready, advanced, controller.last_reply)
             update.update(show_experimental_models=advanced, tray_registered=bool(indicator and indicator.registered))
             if updater:
                 update.update(update_status=updater.state, update_version=updater.version,

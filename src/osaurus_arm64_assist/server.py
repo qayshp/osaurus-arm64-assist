@@ -16,6 +16,60 @@ from .osaurus_proxy import ProxyError, proxy_events
 from .protocol import normalize_request
 
 
+REPLY_ROUTES = {"cpu": "CPU", "npu": "Hexagon", "hybrid": "Hybrid", "cpu-experts": "Hexagon + CPU experts",
+                "gpu": "Adreno", "gpu-experts": "Adreno + CPU experts", "osaurus-native": "Osaurus"}
+REPLY_FALLBACKS = {
+    "osaurus_residency_policy": "Osaurus already holds a model",
+    "osaurus_residency_unavailable": "could not check loaded models",
+    "prompt_exceeds_assist_context": "prompt and reply exceed helper context",
+    "requested_output_exceeds_assist_context": "reply limit exceeds helper context",
+    "unsupported_request_features": "request feature unsupported",
+    "thinking_not_supported": "thinking mode requested",
+    "context_outside_validated_range": "context outside tested range",
+    "native_compatibility_unverified": "model compatibility unverified",
+    "native_strategy_unverified": "compute mode unverified for this model",
+    "non_chat_model": "model is not a chat model",
+    "embedded_template_missing": "chat template missing",
+    "explicit_cpu_preference": "CPU requested in settings",
+    "explicit_accelerator_preference": "accelerator requested in settings",
+    "gpu_placement_unsupported": "GPU placement setting unsupported",
+    "multiple_resident_models_unsupported": "multiple loaded models requested",
+    "large_or_expert_repack_unsupported": "model repacking unsupported",
+    "hybrid_context_repack_memory_policy": "repacking exceeds Hybrid memory policy",
+    "hybrid_context_swa_memory_policy": "attention cache exceeds Hybrid memory policy",
+    "opencl_flash_attention_unsupported": "flash attention unsupported on Adreno",
+    "cache_type_unsupported": "cache format unsupported",
+    "expert_policy_unsupported": "expert placement unsupported",
+    "loading_policy_unsupported": "model loading setting unsupported",
+    "sampling_setting_unsupported": "sampling setting unsupported",
+    "invalid_batch_configuration": "invalid batch settings",
+    "invalid_explicit_setting": "invalid model setting",
+    "unsupported_explicit_setting": "model setting unsupported",
+    "preferences_require_native_engine": "settings require Osaurus",
+}
+
+
+def reply_status(assist):
+    mode = assist.get("actual_mode")
+    route = REPLY_ROUTES.get(mode, "Engine unknown") if isinstance(mode, str) else "Engine unknown"
+    metrics = assist.get("metrics")
+    if mode == "hybrid" and isinstance(metrics, dict):
+        state_bytes = metrics.get("state_bytes")
+        if type(state_bytes) is int:
+            route = "Hexagon → CPU" if state_bytes > 0 else "Hexagon"
+    reason = assist.get("fallback_reason")
+    parts = [route]
+    if isinstance(reason, str) and reason and reason != "stock_engine_requested":
+        default = "accelerator failed to load" if mode == "cpu" else "fallback reason unavailable"
+        parts.append(REPLY_FALLBACKS.get(reason, default))
+    seconds = assist.get("load_seconds_this_request")
+    if type(seconds) in (int, float) and 0 <= seconds < float("inf"):
+        parts.append(f"load {seconds:.2f} s" if seconds else "load 0 s")
+    else:
+        parts.append("load time unavailable")
+    return " · ".join(parts)
+
+
 def strict_json(data):
     def invalid(value):
         raise ValueError(f"Non-finite JSON number is not allowed: {value}")
@@ -72,6 +126,7 @@ class AssistServer(ThreadingHTTPServer):
         self.manager = manager
         self.instance_id = instance_id or str(uuid.uuid4())
         self.catalog_visible = True
+        self.last_reply = None
         self.update_token, self.update_deadline = None, 0
         super().__init__(address, Handler)
 
@@ -172,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
                     "worker_job_attached": bool(manager.job and manager.job.handle),
                     "idle_policy": manager.idle_policy.snapshot() if getattr(manager, "idle_policy", None) else None,
                     "model_sync": sync_snapshot(manager),
-                    "memory": memory_status()})
+                    "memory": memory_status(), "last_reply": self.server.last_reply})
                 return
             if not self.authorized():
                 self.error(401, "A valid companion API key is required", "authentication_error"); return
@@ -337,16 +392,20 @@ class Handler(BaseHTTPRequestHandler):
                     self.close_connection = True
                     self.headers_for(200, "text/event-stream; charset=utf-8")
                     event = first_event
+                    assist = None
                     while True:
                         if event["type"] == "end":
                             self.wfile.write(b"data: [DONE]\n\n"); self.wfile.flush()
+                            if assist is not None:
+                                self.server.last_reply = reply_status(assist)
                             return
                         if event["type"] != "sse":
                             raise ProxyError(502, "invalid_stream", "Osaurus returned an invalid stream event.")
                         value = event["value"]
                         if "assist" in value:
-                            value["assist"]["api_seconds"] = time.perf_counter()-api_started
-                            manager.last_metrics = {"model": profile["id"], **value["assist"]}
+                            assist = value["assist"]
+                            assist["api_seconds"] = time.perf_counter()-api_started
+                            manager.last_metrics = {"model": profile["id"], **assist}
                         self.sse(value)
                         event = next(events)
                 if first_event["type"] != "json":
@@ -355,6 +414,7 @@ class Handler(BaseHTTPRequestHandler):
                 value["assist"]["api_seconds"] = time.perf_counter()-api_started
                 manager.last_metrics = {"model": profile["id"], **value["assist"]}
                 self.send_json(200, value)
+                self.server.last_reply = reply_status(value["assist"])
                 return
             buffered = bool(request["tools"] and request["tool_choice"] != "none") or request["response_format"]["type"] != "text"
             identifier, created = "chatcmpl-"+uuid.uuid4().hex, int(time.time())
@@ -402,6 +462,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {**base, "object": "chat.completion", "choices": [{"index": 0,
                     "message": finished["message"], "finish_reason": finished["finish_reason"]}],
                     "usage": finished["usage"], "assist": finished["assist"]})
+            self.server.last_reply = reply_status(finished["assist"])
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             if acquired:
                 manager._stop()

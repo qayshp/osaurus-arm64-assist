@@ -8,7 +8,7 @@ import unittest
 
 from osaurus_arm64_assist.lifecycle import MemoryPressure, WorkerFailure
 from osaurus_arm64_assist.idle_policy import IdlePolicy
-from osaurus_arm64_assist.server import AssistServer
+from osaurus_arm64_assist.server import AssistServer, reply_status
 
 
 class FakeManager:
@@ -124,6 +124,29 @@ class ServerContractTests(unittest.TestCase):
         response = connection.getresponse()
         self.assertEqual(response.status, 401)
         self.assertEqual(json.loads(response.read())["error"]["type"], "authentication_error")
+
+    def test_last_reply_reports_native_handoff_and_sanitizes_fallback(self):
+        hybrid = {"actual_mode": "hybrid", "load_seconds_this_request": 19.888,
+                  "metrics": {"state_bytes": 64744644}}
+        self.assertEqual(reply_status(hybrid), "Hexagon → CPU · load 19.89 s")
+        self.assertEqual(reply_status({**hybrid, "metrics": {"state_bytes": 0}, "load_seconds_this_request": 0}),
+                         "Hexagon · load 0 s")
+        self.assertEqual(reply_status({"actual_mode": "cpu", "load_seconds_this_request": 1.5,
+                                       "fallback_reason": "C:\\private\\worker.log"}),
+                         "CPU · accelerator failed to load · load 1.50 s")
+
+    def test_completed_native_reply_stays_available_after_benchmark_metrics(self):
+        response, data = self.post(self.body(stream=True))
+        self.assertEqual(response.status, 200, data)
+        self.assertTrue(self.manager.lock.acquire(timeout=1))
+        try:
+            self.manager.last_metrics = {"benchmark": True}
+        finally:
+            self.manager.lock.release()
+        connection = self.connection()
+        connection.request("GET", "/health", headers=self.headers())
+        response = connection.getresponse()
+        self.assertEqual(json.loads(response.read())["last_reply"], "CPU · load 0 s")
 
     def test_public_health_includes_only_safe_idle_policy_metadata(self):
         with tempfile.TemporaryDirectory() as folder:

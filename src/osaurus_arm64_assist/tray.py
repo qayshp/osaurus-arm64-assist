@@ -123,6 +123,7 @@ class TrayIndicator:
         self._guid = _Guid.from_buffer_copy(uuid.UUID(str(icon_id or DEFAULT_ICON_ID)).bytes_le)
         self._lock = threading.Lock()
         self._status, self._advanced = "waiting", False
+        self._last_reply = None
         self._closed = self._toggle_requested = self._quit_requested = False
         self._update_state, self._update_version, self._update_request = "idle", None, None
         self._preview = self._preview_toggle = False
@@ -141,10 +142,11 @@ class TrayIndicator:
         with self._lock:
             return self._registered
 
-    def update(self, status: str, *, advanced: bool):
+    def update(self, status: str, *, advanced: bool, last_reply=None):
         with self._lock:
             changed = (status, advanced) != (self._status, self._advanced)
             self._status, self._advanced = status, advanced
+            self._last_reply = last_reply
             if not self._closed and self._window and (changed or not self._registered):
                 self._api.PostMessageW(self._window, UPDATE_ICON, 0, 0)
 
@@ -232,6 +234,7 @@ class TrayIndicator:
         with self._lock:
             label = STATES.get(self._status, STATES["error"])[0]
             advanced = self._advanced
+            last_reply = self._last_reply
             update_state, update_version, preview = self._update_state, self._update_version, self._preview
         api = self._api
         menu = api.CreatePopupMenu()
@@ -244,6 +247,8 @@ class TrayIndicator:
             if not submenu:
                 return
             api.AppendMenuW(menu, MF_GRAYED, 0, f"NPU Hybrid — {label}")
+            if last_reply:
+                api.AppendMenuW(menu, MF_GRAYED, 0, "Last reply — " + last_reply.replace("&", "&&"))
             api.AppendMenuW(submenu, MF_CHECKED if advanced else 0, TOGGLE_EXPERIMENTS,
                             "Show experimental models")
             api.AppendMenuW(submenu, MF_CHECKED if preview else 0, TOGGLE_PREVIEW, "Follow main previews")

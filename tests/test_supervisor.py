@@ -42,6 +42,7 @@ class FakeController:
         self.starts, self.stops = list(starts), list(stops)
         self.start_count = self.stop_count = self.closed = 0
         self.refreshes = []
+        self.last_reply = None
 
     def running(self):
         return self.is_running
@@ -102,7 +103,7 @@ class LifecycleStateMachineTests(unittest.TestCase):
             ("retry_wait", False, "error"),
         ):
             supervisor.update_indicator(icon, status, model_ready, True)
-            icon.update.assert_called_with(expected, advanced=True)
+            icon.update.assert_called_with(expected, advanced=True, last_reply=None)
 
     def test_absence_never_starts_and_needs_grace_plus_fresh_confirmation_to_stop(self):
         loop, monitor, controller = self.loop(sample("absent"), controller=FakeController(running=True))
@@ -221,6 +222,17 @@ class ControllerOwnershipTests(unittest.TestCase):
     def test_boolean_health_pid_is_not_an_integer_identity(self):
         self.write_state(identity={"pid": 1}); self.request.return_value = self.health(pid=True)
         self.assertFalse(self.controller.running())
+
+    def test_last_reply_comes_from_health_of_verified_listener(self):
+        self.write_state()
+        label = "Hexagon → CPU · load 19.89 s"
+        self.request.return_value = self.health(last_reply=label)
+        self.assertTrue(self.controller.running())
+        self.request.assert_called_once_with(ORIGIN, "/health")
+        self.assertEqual(self.controller.last_reply, label)
+        self.request.return_value = self.health(pid=8, last_reply=label)
+        self.assertFalse(self.controller.running())
+        self.assertIsNone(self.controller.last_reply)
 
     def test_ready_model_state_only_comes_from_verified_owned_listener(self):
         self.write_state()
@@ -612,7 +624,7 @@ class StateAndWatchTests(unittest.TestCase):
             self.assertEqual(controller.stop_count, 2)
             self.assertFalse(controller.is_running)
             self.assertEqual((monitor.closed, controller.closed), (1, 1))
-            indicator.update.assert_any_call("error", advanced=False)
+            indicator.update.assert_any_call("error", advanced=False, last_reply=None)
             indicator.close.assert_called_once()
             mutex.close.assert_called_once()
             self.assertFalse(state_path.exists())

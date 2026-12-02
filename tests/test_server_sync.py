@@ -169,6 +169,7 @@ class ServerSyncTests(unittest.TestCase):
         status, health = self.get("/health", False)
         self.assertEqual(status, 200)
         self.assertEqual(health["model_sync"]["inventory_models"], 2)
+        self.assertIsNone(health["last_reply"])
         self.assertEqual(self.manager.refreshes, 0)
 
     def test_catalog_withdrawal_hides_discovery_without_changing_saved_routes(self):
@@ -239,6 +240,8 @@ class ServerSyncTests(unittest.TestCase):
                 for key, value in change.items():
                     self.assertEqual(posted[key], value)
         self.assertFalse(self.manager.requests)
+        self.assertEqual(self.get("/health", False)[1]["last_reply"],
+                         "Osaurus · request feature unsupported · load time unavailable")
 
     def test_fixed_manual_profile_keeps_existing_strict_rejection(self):
         self.manager.models[0].update(synced=False, settings_source="fixed")
@@ -257,6 +260,21 @@ class ServerSyncTests(unittest.TestCase):
         self.assertEqual(chunks[-1]["usage"]["total_tokens"], 9)
         self.assertEqual(chunks[-1]["assist"]["actual_mode"], "osaurus-native")
         self.assertTrue(self.closed.is_set())
+        self.assertEqual(self.get("/health", False)[1]["last_reply"],
+                         "Osaurus · model compatibility unverified · load time unavailable")
+
+    def test_failed_proxy_does_not_replace_last_reply(self):
+        self.assertEqual(self.post({"model": "shared/Other"})[0].status, 200)
+        self.assertTrue(self.manager.lock.acquire(timeout=1))
+        self.manager.lock.release()
+        expected = "Osaurus · model compatibility unverified · load time unavailable"
+        self.assertEqual(self.get("/health")[1]["last_reply"], expected)
+
+        self.proxy_error = ProxyError(504, "upstream_timeout", "Synthetic safe timeout.")
+        self.assertEqual(self.post({"reasoning_effort": "high"})[0].status, 504)
+        self.assertTrue(self.manager.lock.acquire(timeout=1))
+        self.manager.lock.release()
+        self.assertEqual(self.get("/health")[1]["last_reply"], expected)
 
     def test_proxy_error_status_code_and_generator_cleanup(self):
         self.proxy_error = ProxyError(504, "upstream_timeout", "Synthetic safe timeout.")

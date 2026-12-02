@@ -30,6 +30,8 @@ Hover over **NPU Hybrid** in the Windows notification area. Look under the `^` o
 | Stopping | The helper is shutting down |
 | Needs attention | Check the [status output and logs](#status-and-troubleshooting) |
 
+After a reply through the helper, the tray menu shows **Last reply** with the engine used, model load time, and any fallback reason. Osaurus handles its own loading when the helper delegates a request, so that load time is unavailable.
+
 Choose **Advanced → Show experimental models** in the tray menu to see more profiles. That preference affects the model list. Saved chats and agents retain their model IDs.
 
 The tray follows published releases by default. **Advanced → Follow main previews** opts this Windows installation into checked builds from GitHub Actions. [Preview setup and update timing](releases.md#preview-updates-from-main)
