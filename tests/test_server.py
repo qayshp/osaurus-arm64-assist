@@ -6,6 +6,7 @@ import tempfile
 import threading
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 from osaurus_arm64_assist.lifecycle import MemoryPressure, WorkerFailure
 from osaurus_arm64_assist.idle_policy import IdlePolicy
@@ -160,6 +161,20 @@ class ServerContractTests(unittest.TestCase):
                 health = json.loads(connection.getresponse().read())
                 self.assertEqual(health["active_model_label"], expected)
                 self.assertEqual(health["model_ready"], alive)
+
+    def test_public_health_reports_worker_memory_only_for_a_live_worker(self):
+        self.manager.child = SimpleNamespace(is_alive=lambda: True, pid=77)
+        with mock.patch("osaurus_arm64_assist.server.worker_status",
+                        return_value={"pid": 77, "working_set_bytes": 4096}) as status:
+            connection = self.connection()
+            connection.request("GET", "/health")
+            health = json.loads(connection.getresponse().read())
+        self.assertEqual(health["worker"], {"pid": 77, "working_set_bytes": 4096})
+        status.assert_called_once_with(self.manager.child)
+        self.manager.child = None
+        connection = self.connection()
+        connection.request("GET", "/health")
+        self.assertIsNone(json.loads(connection.getresponse().read())["worker"])
 
     def test_public_health_includes_only_safe_idle_policy_metadata(self):
         with tempfile.TemporaryDirectory() as folder:

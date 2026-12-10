@@ -20,6 +20,7 @@ NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_GUID, NIF_SHOWTIP = 1, 2, 4, 0x20, 0x80
 MF_GRAYED, MF_CHECKED, MF_POPUP, MF_SEPARATOR = 1, 8, 0x10, 0x800
 TPM_RIGHTBUTTON, TPM_RETURNCMD = 2, 0x100
 TOGGLE_EXPERIMENTS, QUIT_HELPER, CHECK_UPDATE, INSTALL_UPDATE, TOGGLE_PREVIEW = 1, 2, 3, 4, 5
+UNLOAD_MODEL = 6
 DEFAULT_ICON_ID = uuid.UUID("16ac5eb7-a16c-4673-a8c3-d9cc09ff5aad")
 
 # Stock Windows icons serve as a fallback if custom artwork fails to load.
@@ -46,6 +47,15 @@ UPDATE_STATUS = {
     "preview_manual": "Open the installer to update dependencies.",
 }
 UPDATE_BUSY = {"checking", "downloading", "launching"}
+
+
+def format_bytes(value):
+    """Format a byte count for a short menu row, or return None."""
+    if type(value) is not int or value < 0:
+        return None
+    if value >= 1024 ** 3:
+        return f"{value / 1024 ** 3:.1f} GiB"
+    return f"{value / 1024 ** 2:.0f} MiB"
 
 
 class _Point(C.Structure):
@@ -125,7 +135,9 @@ class TrayIndicator:
         self._status, self._advanced = "waiting", False
         self._loaded_model = None
         self._last_reply = None
+        self._memory = self._worker = None
         self._closed = self._toggle_requested = self._quit_requested = False
+        self._unload_requested = self._unload_pending = False
         self._update_state, self._update_version, self._update_request = "idle", None, None
         self._preview = self._preview_toggle = False
         self._window = self._api = None
@@ -143,14 +155,29 @@ class TrayIndicator:
         with self._lock:
             return self._registered
 
-    def update(self, status: str, *, advanced: bool, last_reply=None, loaded_model=None):
+    def update(self, status: str, *, advanced: bool, last_reply=None, loaded_model=None,
+               memory=None, worker=None):
         with self._lock:
             changed = (status, advanced) != (self._status, self._advanced)
             self._status, self._advanced = status, advanced
             self._loaded_model = loaded_model
             self._last_reply = last_reply
+            self._memory = memory if isinstance(memory, dict) else None
+            self._worker = worker if isinstance(worker, dict) else None
+            if status != "model_loaded":
+                self._unload_pending = False
             if not self._closed and self._window and (changed or not self._registered):
                 self._api.PostMessageW(self._window, UPDATE_ICON, 0, 0)
+
+    def take_unload_request(self) -> bool:
+        with self._lock:
+            requested = self._unload_requested
+            self._unload_requested = False
+            return requested
+
+    def finish_unload(self):
+        with self._lock:
+            self._unload_pending = False
 
     def take_toggle_request(self) -> bool:
         with self._lock:
@@ -241,6 +268,9 @@ class TrayIndicator:
                 label = "Ready · no model loaded"
             advanced = self._advanced
             last_reply = self._last_reply
+            memory, worker = self._memory, self._worker
+            model_loaded = self._status == "model_loaded"
+            unload_pending = self._unload_pending
             update_state, update_version, preview = self._update_state, self._update_version, self._preview
         api = self._api
         menu = api.CreatePopupMenu()
@@ -255,6 +285,18 @@ class TrayIndicator:
             api.AppendMenuW(menu, MF_GRAYED, 0, f"NPU Hybrid — {label}")
             if last_reply:
                 api.AppendMenuW(menu, MF_GRAYED, 0, "Last reply — " + last_reply.replace("&", "&&"))
+            if model_loaded and worker:
+                used = format_bytes(worker.get("working_set_bytes"))
+                if used:
+                    api.AppendMenuW(menu, MF_GRAYED, 0, f"Model memory — {used}")
+            free = format_bytes(memory.get("available_physical_bytes")) if memory else None
+            if free:
+                api.AppendMenuW(menu, MF_GRAYED, 0, f"Free RAM — {free}")
+            if model_loaded:
+                if unload_pending:
+                    api.AppendMenuW(menu, MF_GRAYED, 0, "Unloading model…")
+                else:
+                    api.AppendMenuW(menu, 0, UNLOAD_MODEL, "Unload model")
             api.AppendMenuW(submenu, MF_CHECKED if advanced else 0, TOGGLE_EXPERIMENTS,
                             "Show experimental models")
             api.AppendMenuW(submenu, MF_CHECKED if preview else 0, TOGGLE_PREVIEW, "Follow main previews")
@@ -291,6 +333,9 @@ class TrayIndicator:
                     self._toggle_requested = True
                 elif action == TOGGLE_PREVIEW:
                     self._preview_toggle = True
+                elif action == UNLOAD_MODEL:
+                    self._unload_requested = True
+                    self._unload_pending = True
                 elif action == QUIT_HELPER:
                     self._quit_requested = True
                 elif action == CHECK_UPDATE and update_state not in UPDATE_BUSY:

@@ -70,6 +70,20 @@ class FakeJob:
         self.closed = True
 
 
+class WorkerStatusTests(unittest.TestCase):
+    def test_dead_or_missing_worker_has_no_memory(self):
+        self.assertIsNone(lifecycle.worker_status(None))
+        self.assertIsNone(lifecycle.worker_status(FakeProcess(alive=False)))
+
+    def test_live_worker_reports_working_set_and_private_bytes(self):
+        child = FakeProcess(pid=7)
+        with mock.patch.object(lifecycle, "os", SimpleNamespace(name="nt")), \
+                mock.patch.object(lifecycle, "process_memory",
+                                   return_value={"working_set_bytes": 10}) as memory:
+            self.assertEqual(lifecycle.worker_status(child), {"pid": 7, "working_set_bytes": 10})
+        memory.assert_called_once_with(7)
+
+
 def manager_without_thread():
     """Build test state without starting a real background thread/process."""
     value = lifecycle.Manager.__new__(lifecycle.Manager)

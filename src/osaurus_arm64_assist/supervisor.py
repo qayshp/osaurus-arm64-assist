@@ -46,6 +46,7 @@ class ServerController:
         self.model_ready = False
         self.loaded_model = None
         self.last_reply = None
+        self.memory = self.worker = None
         self.last_refresh = float("-inf")
         self.log = (self.root / "logs" / "supervisor-commands.log").open("a", encoding="utf-8")
 
@@ -90,10 +91,32 @@ class ServerController:
         finally:
             connection.close()
 
+    @staticmethod
+    def _post_status(origin, path, api_key, payload):
+        parsed = urlsplit(origin)
+        connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=15)
+        headers = {"Connection": "close", "Authorization": "Bearer " + api_key,
+                   "Content-Type": "application/json"}
+        try:
+            connection.request("POST", path, body=json.dumps(payload).encode("utf-8"), headers=headers)
+            response = connection.getresponse()
+            data = response.read(MAX_BYTES + 1)
+            if len(data) > MAX_BYTES:
+                return response.status, None
+            try:
+                return response.status, json.loads(data)
+            except (ValueError, RecursionError):
+                return response.status, None
+        except (OSError, ValueError, RecursionError, http.client.HTTPException):
+            return None, None
+        finally:
+            connection.close()
+
     def running(self):
         self.model_ready = False
         self.loaded_model = None
         self.last_reply = None
+        self.memory = self.worker = None
         self.origin = self.catalog_visible = self.model_sync_status = None
         value = self._state()
         if not value:
@@ -120,6 +143,16 @@ class ServerController:
                 self.last_reply = reply
             sync = health.get("model_sync")
             self.model_sync_status = sync.get("status") if isinstance(sync, dict) else None
+            memory = health.get("memory")
+            if isinstance(memory, dict):
+                available, commit = memory.get("available_physical_bytes"), memory.get("available_commit_bytes")
+                if type(available) is int and available >= 0 and type(commit) is int and commit >= 0:
+                    self.memory = {"available_physical_bytes": available, "available_commit_bytes": commit}
+            worker = health.get("worker")
+            if isinstance(worker, dict):
+                pid, working = worker.get("pid"), worker.get("working_set_bytes")
+                if type(pid) is int and pid > 0 and type(working) is int and working >= 0:
+                    self.worker = {"pid": pid, "working_set_bytes": working}
             if self.observed_instance != value["instance_id"]:
                 self.observed_instance = value["instance_id"]
                 self.refresh_pending = True
@@ -168,6 +201,19 @@ class ServerController:
             return True  # A manual or foreign server is never adopted/stopped.
         self.refresh_pending = False
         return self._run("Stop.ps1", ["-ServerOnly", "-AutomaticOwnerId", self.owner])
+
+    def unload(self, config):
+        """Release the owned model worker; return unloaded, busy, failed or not_loaded."""
+        if not self.origin or not self.model_ready:
+            return "not_loaded"
+        status, reply = self._post_status(self.origin, "/admin/unload", config["api_key"], {})
+        if status == 200 and isinstance(reply, dict) and reply.get("status") == "unloaded":
+            self.model_ready = False
+            self.loaded_model = None
+            return "unloaded"
+        if status == 409:
+            return "busy"
+        return "failed"
 
     def _set_catalog_visible(self, config, visible):
         if self.catalog_visible is visible:
@@ -305,7 +351,8 @@ class LifecycleSupervisor:
         return {**result, "status": "stopping", "last_error": "server_stop_pending"}
 
 
-def update_indicator(indicator, status, model_ready, advanced, last_reply=None, *, loaded_model=None):
+def update_indicator(indicator, status, model_ready, advanced, last_reply=None, *, loaded_model=None,
+                     memory=None, worker=None):
     if status == "running":
         state = "model_loaded" if model_ready else "ready"
     elif status in ("retry_wait", "detection_unknown", "error", "stopping"):
@@ -315,7 +362,9 @@ def update_indicator(indicator, status, model_ready, advanced, last_reply=None, 
     else:
         state = "waiting"
     indicator.update(state, advanced=advanced, last_reply=last_reply if status == "running" else None,
-                     loaded_model=loaded_model if state == "model_loaded" else None)
+                     loaded_model=loaded_model if state == "model_loaded" else None,
+                     memory=memory if status == "running" else None,
+                     worker=worker if state == "model_loaded" else None)
 
 
 class UpdateController:
@@ -507,9 +556,21 @@ def watch(config_path):
             except Exception:
                 update = {"status": "error", "app_state": "unknown", "app_pids": [],
                           "last_error": "supervision_failed"}
+            if indicator and indicator.take_unload_request() is True:
+                try:
+                    if update["status"] == "running" and controller.model_ready:
+                        result = controller.unload(config)
+                        if result != "unloaded":
+                            print(f"Tray unload {result}")
+                except Exception as error:
+                    result = type(error).__name__
+                    print(f"Tray unload failed ({result})")
+                indicator.finish_unload()
             if indicator:
                 update_indicator(indicator, update["status"], controller.model_ready, advanced, controller.last_reply,
-                                 loaded_model=controller.loaded_model)
+                                 loaded_model=controller.loaded_model,
+                                 memory=getattr(controller, "memory", None),
+                                 worker=getattr(controller, "worker", None))
             update.update(show_experimental_models=advanced, tray_registered=bool(indicator and indicator.registered))
             if updater:
                 update.update(update_status=updater.state, update_version=updater.version,
