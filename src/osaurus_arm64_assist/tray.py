@@ -47,6 +47,12 @@ UPDATE_STATUS = {
     "preview_manual": "Open the installer to update dependencies.",
 }
 UPDATE_BUSY = {"checking", "downloading", "launching"}
+UNLOAD_NOTICES = {
+    "unloaded": "Model unloaded",
+    "busy": "Model busy — a reply is running",
+    "failed": "Unload failed — see the helper log",
+    "not_loaded": None,
+}
 
 
 def format_bytes(value):
@@ -56,6 +62,14 @@ def format_bytes(value):
     if value >= 1024 ** 3:
         return f"{value / 1024 ** 3:.1f} GiB"
     return f"{value / 1024 ** 2:.0f} MiB"
+
+
+def low_memory(memory, floor_bytes):
+    """True when free physical memory is below the configured floor."""
+    if not isinstance(memory, dict) or type(floor_bytes) is not int or floor_bytes <= 0:
+        return False
+    available = memory.get("available_physical_bytes")
+    return type(available) is int and available < floor_bytes
 
 
 class _Point(C.Structure):
@@ -136,6 +150,9 @@ class TrayIndicator:
         self._loaded_model = None
         self._last_reply = None
         self._memory = self._worker = None
+        self._memory_floor_bytes = None
+        self._low_memory = self._busy = False
+        self._unload_notice = None
         self._closed = self._toggle_requested = self._quit_requested = False
         self._unload_requested = self._unload_pending = False
         self._update_state, self._update_version, self._update_request = "idle", None, None
@@ -156,16 +173,22 @@ class TrayIndicator:
             return self._registered
 
     def update(self, status: str, *, advanced: bool, last_reply=None, loaded_model=None,
-               memory=None, worker=None):
+               memory=None, worker=None, memory_floor_bytes=None, busy=False):
         with self._lock:
-            changed = (status, advanced) != (self._status, self._advanced)
+            self._memory_floor_bytes = memory_floor_bytes if type(memory_floor_bytes) is int and memory_floor_bytes > 0 else None
+            low = low_memory(memory, self._memory_floor_bytes)
+            changed = (status, advanced, low) != (self._status, self._advanced, self._low_memory)
             self._status, self._advanced = status, advanced
+            self._low_memory, self._busy = low, busy is True
             self._loaded_model = loaded_model
             self._last_reply = last_reply
             self._memory = memory if isinstance(memory, dict) else None
             self._worker = worker if isinstance(worker, dict) else None
             if status != "model_loaded":
                 self._unload_pending = False
+            else:
+                # A newly loaded model makes an old unload notice stale.
+                self._unload_notice = None
             if not self._closed and self._window and (changed or not self._registered):
                 self._api.PostMessageW(self._window, UPDATE_ICON, 0, 0)
 
@@ -175,9 +198,15 @@ class TrayIndicator:
             self._unload_requested = False
             return requested
 
-    def finish_unload(self):
+    def finish_unload(self, result=None):
+        """Clear the pending label and show the last unload result in the menu."""
         with self._lock:
             self._unload_pending = False
+            notice = None if result is None else UNLOAD_NOTICES.get(result, UNLOAD_NOTICES["failed"])
+            changed = notice != self._unload_notice
+            self._unload_notice = notice
+            if not self._closed and self._window and changed:
+                self._api.PostMessageW(self._window, UPDATE_ICON, 0, 0)
 
     def take_toggle_request(self) -> bool:
         with self._lock:
@@ -248,6 +277,9 @@ class TrayIndicator:
         elif update_version and update_state not in UPDATE_BUSY:
             tip += f" · Update {update_version} available"
         data.szTip = tip
+        with self._lock:
+            if self._low_memory:
+                data.szTip += " · low memory"
         notify = self._api.Shell_NotifyIconW
         if registered and notify(NIM_MODIFY, C.byref(data)):
             return
@@ -271,6 +303,8 @@ class TrayIndicator:
             memory, worker = self._memory, self._worker
             model_loaded = self._status == "model_loaded"
             unload_pending = self._unload_pending
+            unload_notice = None if model_loaded else self._unload_notice
+            low, busy = self._low_memory, self._busy
             update_state, update_version, preview = self._update_state, self._update_version, self._preview
         api = self._api
         menu = api.CreatePopupMenu()
@@ -290,6 +324,10 @@ class TrayIndicator:
                 if used:
                     api.AppendMenuW(menu, MF_GRAYED, 0, f"Model memory — {used}")
             free = format_bytes(memory.get("available_physical_bytes")) if memory else None
+            if low and free:
+                api.AppendMenuW(menu, MF_GRAYED, 0, f"Low memory — free {free}")
+            if busy:
+                api.AppendMenuW(menu, MF_GRAYED, 0, "Busy — a reply is running")
             if free:
                 api.AppendMenuW(menu, MF_GRAYED, 0, f"Free RAM — {free}")
             if model_loaded:
@@ -297,6 +335,8 @@ class TrayIndicator:
                     api.AppendMenuW(menu, MF_GRAYED, 0, "Unloading model…")
                 else:
                     api.AppendMenuW(menu, 0, UNLOAD_MODEL, "Unload model")
+            if unload_notice:
+                api.AppendMenuW(menu, MF_GRAYED, 0, unload_notice)
             api.AppendMenuW(submenu, MF_CHECKED if advanced else 0, TOGGLE_EXPERIMENTS,
                             "Show experimental models")
             api.AppendMenuW(submenu, MF_CHECKED if preview else 0, TOGGLE_PREVIEW, "Follow main previews")

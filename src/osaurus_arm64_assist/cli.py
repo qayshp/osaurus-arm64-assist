@@ -129,18 +129,26 @@ def main(argv=None):
             from .server import serve
             serve(args.config, args.host, args.port, args.instance_id)
         elif args.command == "doctor":
+            from . import compat
             from .native import native_platform, verify_runtime
             from .lifecycle import memory_status
             runtime = verify_runtime(config["runtime_dir"])
             config, sync = effective_config(config, args.config)
+            checks = compat.collect(config, runtime)
             report = {"version": __version__, "python_platform": sysconfig.get_platform(),
                 "native_arm64_python": native_platform(), "runtime_integrity": runtime,
                 "models": [{"id": model["id"], "mode": model["mode"], "exists": Path(model["path"]).is_file(),
                             "context_length": model.get("context",2048)} for model in config["models"]],
                 "memory": memory_status(), "execution_verified": False, "model_sync": sync,
+                "checks": checks, "first_fix": compat.first_action(checks),
                 "note": "File integrity and Python architecture are static checks. Run an explicit model self-test to establish backend execution; use scripts/Doctor.ps1 for signed DSP and OEM driver inventory."}
-            output(report)
-            if not native_platform() or not runtime["verified"]:
+            if args.json:
+                output(report)
+            else:
+                print(compat.table(checks))
+                print()
+                print(compat.first_action(checks))
+            if compat.failed(checks):
                 raise SystemExit(1)
         elif args.command == "models":
             if args.operation == "list":
@@ -183,7 +191,7 @@ def main(argv=None):
             else:
                 backup=json.loads(args.input.read_text(encoding="utf-8-sig"))
                 if not isinstance(backup,dict): raise ValueError("Backup must be an object")
-                for name in ("models","models_source","idle_source","idle_seconds","osaurus_url","auto_start","memory_floor_mib","port","origins"):
+                for name in ("models","models_source","idle_source","idle_seconds","osaurus_url","auto_start","memory_floor_mib","queue_seconds","port","origins"):
                     if name in backup: config[name]=backup[name]
                 settings.validate(config); config.pop("_config_directory",None)
                 settings.atomic_json(args.config,config)

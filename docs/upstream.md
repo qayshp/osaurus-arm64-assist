@@ -2,6 +2,77 @@
 
 Checked against public/connected sources on **November 15, 2026**. This document is research and a suggested contribution route. No forum post, upstream issue, PR or comment was sent by this project during preparation.
 
+Two short drafts are ready below. Each one stands alone and keeps to one idea. Check for an existing topic before you post, and do not post both to the same place.
+
+## Draft 1: feature request for the Windows app
+
+Post to [Feature Requests](https://community.osaurus.ai/c/feature-requests/8). Title: **Windows ARM64: a supported route for NPU prompt processing and CPU generation**
+
+### Problem
+
+On a Snapdragon Windows laptop, the prompt is slow to process on the CPU and the reply is fast to generate. The NPU is good at the first part and the CPU is good at the second. Some models can do both: process the prompt on the Hexagon NPU, move the state once, and generate the reply on the CPU.
+
+The Windows documentation says the local engine can choose CUDA, Vulkan or CPU. It does not describe Hexagon assistance, and it does not say whether an outside provider may own native NPU inference. A user therefore cannot tell if a loopback provider is a supported boundary or an unsupported workaround.
+
+This is not a request to make the NPU the default. The result depends on the model, the prompt length and the output length.
+
+### Evidence
+
+One Surface Laptop 7, Snapdragon X Plus, Hexagon v73, 16 GB, Windows 11 ARM64, Osaurus for Windows 1.0.4.0. Model: Raptor 0.7 4B Q6_K. Fixed workload: 512 input tokens and 128 output tokens. One warm-up, three measured runs, medians.
+
+| Path | First text | Complete reply |
+|---|---:|---:|
+| CPU | 4.44 s | 13.21 s |
+| NPU offload | 0.82 s | 11.45 s |
+| NPU prompt, CPU generation | 0.86 s | 9.48 s |
+
+The same path costs more to start. Runtime-ready took 13.58 s against 3.87 s on the CPU, and peak full working set was 10.37 GiB against 7.21 GiB. On a second model the split helped short extraction and made a 128-token reply slower. Full NPU loading of a Q2 model failed with `fastrpc_mmap` error `0x00000200`, so this is not a general NPU offload result.
+
+### Smallest reproduction
+
+The helper is a community project, not an Osaurus component. It installs a loopback OpenAI-compatible provider on `127.0.0.1:8082` and registers it as **NPU Hybrid**.
+
+1. Select Raptor 0.7 4B Q6_K under **NPU Hybrid**.
+2. Send one prompt with a long input and a short reply.
+3. Read `GET /metrics`. The `assist` record reports the requested and actual mode, the configured context, the fallback reason and the stage timings.
+
+### Ask
+
+1. Is a custom OpenAI-compatible loopback provider the supported route for native accelerator work on Windows ARM64?
+2. Should the app read the actual configured context and the execution metadata from that provider, so a user can see which path ran?
+3. Do maintainers want a versioned external-engine contract, or should a signed Hexagon runtime be managed by Windows Osaurus itself?
+
+## Draft 2: engineering proposal for maintainers
+
+This is the short form. The full outline, with the failure cases and the open questions, is in [the native integration proposal](native-integration-proposal.md).
+
+### Problem
+
+A Snapdragon laptop shares one pool of RAM between the CPU, the Adreno GPU and the Hexagon NPU. The best device for a request depends on the model, the quantizer, the prompt length, the output length and whether the model is already loaded. One “use the accelerator” switch cannot express that.
+
+Three paths need to stay separate: full NPU offload, CPU expert work with NPU assistance, and NPU prompt processing followed by a CPU handoff. A silent CPU fallback must stay visible, or a slow run looks like a fast one.
+
+### Suggested contract
+
+1. A versioned engine manifest: CPU architecture, device family, supported tensor types, the pinned native runtime, payload checksums and signed-DSP prerequisites.
+2. Per-model profiles that name the split, the real context limit, threads, power mode and cache types.
+3. A memory budget that counts both contexts during a handoff, and that shows the loading peak.
+4. Separate stage timings: model construction, prompt processing, first text, the state copy, continuation and the complete reply.
+5. A lifecycle with cancellation, one request at a time where needed, memory-pressure refusal, idle unload, crash reporting and an explicit fallback.
+6. Only the tool and JSON features that are tested, advertised as tested.
+
+### Evidence
+
+Warm, the three paths differ by up to 28% on the fixed workload above. Cold, the handoff took 21.96 s to its first small answer against 5.26 s on the CPU, and it peaked at 10.37 GiB. Both numbers belong in the same recommendation. The [benchmark tables](benchmarks.md) keep the slower and failed runs next to the faster ones, and [the methodology](methodology.md) gives the exact workloads and timing boundaries.
+
+### Ask
+
+- Which Windows repository or contribution process should an outside backend contributor use?
+- Would a versioned external-engine manifest suit the app, or is a native signed runtime the better place for this work?
+- Would tested Windows setup and benchmark documentation be accepted on its own, without a native change?
+
+The related [extension-host request](https://community.osaurus.ai/t/windows-plugin-extension-support-with-a-versioned-host-api/38) asks for a broader host contract. Keep that question separate, because the forum asks for one idea per topic.
+
 ## What is public and what remains unknown
 
 The public [osaurus-ai/osaurus repository](https://github.com/osaurus-ai/osaurus) contains the macOS Swift application and is MIT licensed. Its [contribution guide](https://github.com/osaurus-ai/osaurus/blob/main/docs/CONTRIBUTING.md) describes Apple Silicon, macOS and Xcode development. That is a usable public contribution target for the Mac implementation; it is not the Windows C#/WinUI implementation.
@@ -36,15 +107,15 @@ The provider should advertise its **actual configured context**, such as 2048, r
 
 The Windows CLI can merge a provider-only configuration without pruning unrelated sections. The [CLI reference](https://docs.osaurus.ai/windows/cli#osaurus-config) distinguishes ordinary merging from explicit pruning. Removal should inspect a fresh export and remove only the owned provider; it should not replay an old full configuration over later user changes. Executable backend installation is separate from an Osaurus content bundle, as the [Windows import reference](https://docs.osaurus.ai/windows/cli#osaurus-import) explains.
 
-## Two locally drafted discussions
+## A separate source-policy question
 
-The [native integration proposal](native-integration-proposal.md) is an engineering outline for maintainers to discuss. It includes the warm speedups, slower cases, memory costs and startup regressions, with links to reproducible evidence. It has not been posted.
+Do not mix this question with the two drafts above. It asks about source access, not about inference. Post it only if the earlier topics do not answer it.
 
 A separate source-policy question can ask:
 
 > The public documentation describes the Windows app as a separate implementation and references winsaurus, but a usable public checkout was not located. What is the canonical source location and intended licensing/source-release policy for the Windows C#/WinUI app? How can outside contributors add or maintain an inference backend today: through an external provider, a supported host API, documentation, or a native app patch?
 
-This is a request for clarification, not an assertion about a policy that has not been published.
+This is a request for clarification, not an assertion about a policy that has not been published. Neither draft above, nor this question, has been posted.
 
 ## Library contributions and the originating PR
 

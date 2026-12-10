@@ -13,6 +13,8 @@ Raptor Hybrid is worth trying for longer prompts, such as summarizing a document
 - **Native ARM64 Python 3.11 or newer** with `pip` and `venv`. Choose a Windows ARM64 installer. [Python downloads](https://www.python.org/downloads/windows/)
 - **A trusted signed DSP package** for the code that runs on the NPU. The Surface used in the benchmarks already had a compatible package registered. Helper setup downloads the pinned runtime for your Windows account. Machine-wide DSP provisioning is a separate step. [What signed provisioning requires](docs/support-and-troubleshooting.md#installable-software-and-machine-prerequisites-are-separate)
 
+Check your PC against the [hardware checklist](docs/hardware-checklist.md) before setup. The `doctor` command prints the same checks.
+
 This is community alpha software. Performance and compatibility depend on your model, drivers and available RAM. On the tested laptop, larger models and contexts sometimes came close to exhausting physical memory. [Support and troubleshooting](docs/support-and-troubleshooting.md)
 
 ## Quick start with existing models
@@ -25,7 +27,7 @@ The helper reads your existing model file and follows supported settings from Os
 
 ## Use, update, or remove the helper
 
-- **Start and stop.** Opening Osaurus normally brings up the helper. Right-click the **NPU Hybrid** tray icon and select **Quit Helper** to stop it and release its model memory. Osaurus stays open. While a model is loaded, the menu shows its memory and free RAM. Choose **Unload model** to release it without quitting the helper. On 0.1.7 or later, open **Osaurus ARM64 Assist** in Windows Start to resume. On 0.1.6, press **Win+R**, enter `shell:startup`, and open the helper's sign-in shortcut. [Automatic lifecycle](docs/automatic-lifecycle.md)
+- **Start and stop.** Opening Osaurus normally brings up the helper. Right-click the **NPU Hybrid** tray icon and select **Quit Helper** to stop it and release its model memory. Osaurus stays open. While a model is loaded, the menu shows its memory and free RAM. Choose **Unload model** to release it without quitting the helper. A low free-RAM warning and a busy row appear when they apply. [Tray rows and unload results](docs/automatic-lifecycle.md#tray-status-and-advanced-models) On 0.1.7 or later, open **Osaurus ARM64 Assist** in Windows Start to resume. On 0.1.6, press **Win+R**, enter `shell:startup`, and open the helper's sign-in shortcut. [Automatic lifecycle](docs/automatic-lifecycle.md)
 - **Update.** The helper checks for published releases by default. Right-click **NPU Hybrid → Check for updates**, then choose **Install update** if offered and confirm in setup. To follow successful builds of `main` on a test laptop, enable [preview updates](docs/releases.md#preview-updates-from-main).
 - **Uninstall.** In Osaurus, switch any agent or default that uses **NPU Hybrid** to another model. On 0.1.7 or later, use **Settings → Apps → Installed apps → Osaurus ARM64 Assist → Uninstall**. For 0.1.6 or a configuration backup, use the installed uninstall script below. Existing chats and downloaded model files stay in Osaurus.
 

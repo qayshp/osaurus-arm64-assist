@@ -47,6 +47,7 @@ class ServerController:
         self.loaded_model = None
         self.last_reply = None
         self.memory = self.worker = None
+        self.busy = False
         self.last_refresh = float("-inf")
         self.log = (self.root / "logs" / "supervisor-commands.log").open("a", encoding="utf-8")
 
@@ -117,6 +118,7 @@ class ServerController:
         self.loaded_model = None
         self.last_reply = None
         self.memory = self.worker = None
+        self.busy = False
         self.origin = self.catalog_visible = self.model_sync_status = None
         value = self._state()
         if not value:
@@ -133,6 +135,7 @@ class ServerController:
         if running:
             self.origin = origin
             self.catalog_visible = health.get("catalog_visible")
+            self.busy = health.get("busy") is True
             self.model_ready = health.get("model_ready") is True
             if self.model_ready:
                 name = health.get("active_model_label") or health.get("active_model")
@@ -352,7 +355,7 @@ class LifecycleSupervisor:
 
 
 def update_indicator(indicator, status, model_ready, advanced, last_reply=None, *, loaded_model=None,
-                     memory=None, worker=None):
+                     memory=None, worker=None, memory_floor_bytes=None, busy=False):
     if status == "running":
         state = "model_loaded" if model_ready else "ready"
     elif status in ("retry_wait", "detection_unknown", "error", "stopping"):
@@ -364,7 +367,8 @@ def update_indicator(indicator, status, model_ready, advanced, last_reply=None, 
     indicator.update(state, advanced=advanced, last_reply=last_reply if status == "running" else None,
                      loaded_model=loaded_model if state == "model_loaded" else None,
                      memory=memory if status == "running" else None,
-                     worker=worker if state == "model_loaded" else None)
+                     worker=worker if state == "model_loaded" else None,
+                     memory_floor_bytes=memory_floor_bytes, busy=busy if status == "running" else False)
 
 
 class UpdateController:
@@ -565,12 +569,16 @@ def watch(config_path):
                 except Exception as error:
                     result = type(error).__name__
                     print(f"Tray unload failed ({result})")
-                indicator.finish_unload()
+                else:
+                    result = "not_loaded"
+                indicator.finish_unload(result)
             if indicator:
                 update_indicator(indicator, update["status"], controller.model_ready, advanced, controller.last_reply,
                                  loaded_model=controller.loaded_model,
                                  memory=getattr(controller, "memory", None),
-                                 worker=getattr(controller, "worker", None))
+                                 worker=getattr(controller, "worker", None),
+                                 memory_floor_bytes=config.get("memory_floor_mib", 512) * 1024 ** 2,
+                                 busy=getattr(controller, "busy", False))
             update.update(show_experimental_models=advanced, tray_registered=bool(indicator and indicator.registered))
             if updater:
                 update.update(update_status=updater.state, update_version=updater.version,

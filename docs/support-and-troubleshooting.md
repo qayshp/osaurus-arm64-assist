@@ -16,7 +16,7 @@ $AssistRoot = Join-Path $env:LOCALAPPDATA 'OsaurusArm64Assist'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$AssistRoot\app\scripts\Status.ps1" -RootPath $AssistRoot -Json
 ```
 
-Use the actual path for a custom installation. Run `Doctor.ps1` from the same folder to inspect runtime integrity and signed DSP registration. These checks help diagnose setup. A successful model test establishes NPU execution.
+Use the actual path for a custom installation. Run `Doctor.ps1` from the same folder to inspect runtime integrity and signed DSP registration. It prints one row for each check and names the first thing to fix. These checks help diagnose setup. A successful model test establishes NPU execution. [What each check needs](hardware-checklist.md)
 
 ## Execution choices
 
@@ -90,6 +90,14 @@ The timer measures activity in the companion worker, so native-model activity el
 
 The preference reader uses an internal Windows app API observed on Osaurus 1.0.3, with bounded read-only requests and validated fallback behavior. See [the idle-policy reference](idle-policy.md) for discovery, authentication and advanced configuration. The earlier 0.1.0 acceptance receipts describe that earlier package and are unchanged.
 
+## When the helper is busy or low on memory
+
+The helper runs one reply at a time. A second `POST /v1/chat/completions` while a reply is active returns HTTP 429 with `Retry-After: 1` and the error type `rate_limit_error`. Osaurus retries or shows the error. Extend `queue_seconds` (0 to 60, 0 by default) to let the second request wait for the slot instead. After the wait it still returns 429.
+
+`GET /health` reports `busy: true` while a reply holds the slot. The tray menu shows **Busy — a reply is running** at the same time.
+
+A request that cannot allocate memory returns HTTP 503 with code `memory_pressure`. The tray menu shows **Low memory — free …** when free physical RAM is below `memory_floor_mib`. Release memory with **Unload model**, or close an app, then retry. [Memory policy and the shared floor](model-sharing.md)
+
 ## When automatic startup or shutdown differs from expectations
 
 Companion 0.1.2 enables a hidden, per-user login watcher by default. It starts the companion server when the official Store Osaurus app is running in the same Windows user session, and stops the server/model workers after a true app exit and short confirmation delay. A minimized window or a window closed to the system tray still belongs to a running app, so the companion stays available; its separate idle policy can release model weights meanwhile.
@@ -108,4 +116,4 @@ If the user edited provider/configuration data after setup, removal should detec
 
 ## What has not been established
 
-Broad model quality, strict JSON/schema enforcement for every model, all tool-call formats, multimodal inputs, large contexts, sleep/resume, every Windows/Qualcomm driver combination, energy per response, long-duration stability and support on other NPU vendors require separate evidence. Consult the project's current tests and release notes for companion behavior; historical performance data alone is not an acceptance certificate.
+Broad model quality, strict JSON/schema enforcement for every model, all tool-call formats, multimodal inputs, large contexts, sleep/resume, every Windows/Qualcomm driver combination, energy per response, long-duration stability and support on other NPU vendors require separate evidence. JSON Schema output accepts a small subset only: object root, typed properties, `required`, `enum`, `additionalProperties: false` and arrays. It rejects `$ref`, `oneOf`, `anyOf`, `allOf` and other keywords. Consult the project's current tests and release notes for companion behavior; historical performance data alone is not an acceptance certificate.
