@@ -16,7 +16,7 @@ $AssistRoot = Join-Path $env:LOCALAPPDATA 'OsaurusArm64Assist'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$AssistRoot\app\scripts\Status.ps1" -RootPath $AssistRoot -Json
 ```
 
-Use the actual path for a custom installation. Run `Doctor.ps1` from the same folder to inspect runtime integrity and signed DSP registration. These checks help diagnose setup. A successful model test establishes NPU execution.
+Use the actual path for a custom installation. Run `Doctor.ps1` from the same folder to inspect runtime integrity and signed DSP registration. It prints one row for each check and names the first thing to fix. These checks help diagnose setup. A successful model test establishes NPU execution. [What each check needs](hardware-checklist.md)
 
 ## Execution choices
 
