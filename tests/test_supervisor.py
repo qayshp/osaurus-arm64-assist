@@ -106,7 +106,7 @@ class LifecycleStateMachineTests(unittest.TestCase):
             supervisor.update_indicator(icon, status, model_ready, True, loaded_model="Raptor")
             icon.update.assert_called_with(expected, advanced=True, last_reply=None,
                                            loaded_model="Raptor" if expected == "model_loaded" else None,
-                                           memory=None, worker=None)
+                                           memory=None, worker=None, memory_floor_bytes=None, busy=False)
 
     def test_absence_never_starts_and_needs_grace_plus_fresh_confirmation_to_stop(self):
         loop, monitor, controller = self.loop(sample("absent"), controller=FakeController(running=True))
@@ -719,7 +719,8 @@ class StateAndWatchTests(unittest.TestCase):
             self.assertFalse(controller.is_running)
             self.assertEqual((monitor.closed, controller.closed), (1, 1))
             indicator.update.assert_any_call("error", advanced=False, last_reply=None, loaded_model=None,
-                                             memory=None, worker=None)
+                                             memory=None, worker=None,
+                                             memory_floor_bytes=512 * 1024 ** 2, busy=False)
             indicator.close.assert_called_once()
             mutex.close.assert_called_once()
             self.assertFalse(state_path.exists())
