@@ -42,6 +42,7 @@ class FakeController:
         self.starts, self.stops = list(starts), list(stops)
         self.start_count = self.stop_count = self.closed = 0
         self.refreshes = []
+        self.loaded_model = None
         self.last_reply = None
 
     def running(self):
@@ -102,8 +103,9 @@ class LifecycleStateMachineTests(unittest.TestCase):
             ("running", False, "ready"), ("running", True, "model_loaded"),
             ("retry_wait", False, "error"),
         ):
-            supervisor.update_indicator(icon, status, model_ready, True)
-            icon.update.assert_called_with(expected, advanced=True, last_reply=None)
+            supervisor.update_indicator(icon, status, model_ready, True, loaded_model="Raptor")
+            icon.update.assert_called_with(expected, advanced=True, last_reply=None,
+                                           loaded_model="Raptor" if expected == "model_loaded" else None)
 
     def test_absence_never_starts_and_needs_grace_plus_fresh_confirmation_to_stop(self):
         loop, monitor, controller = self.loop(sample("absent"), controller=FakeController(running=True))
@@ -236,15 +238,18 @@ class ControllerOwnershipTests(unittest.TestCase):
 
     def test_ready_model_state_only_comes_from_verified_owned_listener(self):
         self.write_state()
-        self.request.return_value = self.health(model_loaded=True, model_ready=False)
+        self.request.return_value = self.health(model_loaded=True, model_ready=False, active_model_label="Raptor")
         self.assertTrue(self.controller.running())
         self.assertFalse(self.controller.model_ready)
-        self.request.return_value = self.health(model_loaded=True, model_ready=True)
+        self.assertIsNone(self.controller.loaded_model)
+        self.request.return_value = self.health(model_loaded=True, model_ready=True, active_model_label="Raptor")
         self.assertTrue(self.controller.running())
         self.assertTrue(self.controller.model_ready)
-        self.request.return_value = self.health(pid=8, model_ready=True)
+        self.assertEqual(self.controller.loaded_model, "Raptor")
+        self.request.return_value = self.health(pid=8, model_ready=True, active_model_label="Raptor")
         self.assertFalse(self.controller.running())
         self.assertFalse(self.controller.model_ready)
+        self.assertIsNone(self.controller.loaded_model)
 
     def test_manual_foreign_and_malformed_state_are_not_adopted_or_stopped(self):
         malformed = [{"automatic_owner_id": None}, {"automatic_owner_id": "foreign-install"},
@@ -624,7 +629,7 @@ class StateAndWatchTests(unittest.TestCase):
             self.assertEqual(controller.stop_count, 2)
             self.assertFalse(controller.is_running)
             self.assertEqual((monitor.closed, controller.closed), (1, 1))
-            indicator.update.assert_any_call("error", advanced=False, last_reply=None)
+            indicator.update.assert_any_call("error", advanced=False, last_reply=None, loaded_model=None)
             indicator.close.assert_called_once()
             mutex.close.assert_called_once()
             self.assertFalse(state_path.exists())

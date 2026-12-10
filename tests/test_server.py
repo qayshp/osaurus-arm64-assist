@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 
 from osaurus_arm64_assist.lifecycle import MemoryPressure, WorkerFailure
@@ -147,6 +148,18 @@ class ServerContractTests(unittest.TestCase):
         connection.request("GET", "/health", headers=self.headers())
         response = connection.getresponse()
         self.assertEqual(json.loads(response.read())["last_reply"], "CPU · load 0 s")
+
+    def test_public_health_names_only_the_ready_live_model(self):
+        self.manager.active_profile = "raptor-hybrid"
+        self.manager.ready = {"model_label": "Raptor-0.7-4B-Q6_K"}
+        for alive, expected in ((True, "Raptor-0.7-4B-Q6_K"), (False, None)):
+            with self.subTest(alive=alive):
+                self.manager.child = SimpleNamespace(is_alive=lambda: alive)
+                connection = self.connection()
+                connection.request("GET", "/health")
+                health = json.loads(connection.getresponse().read())
+                self.assertEqual(health["active_model_label"], expected)
+                self.assertEqual(health["model_ready"], alive)
 
     def test_public_health_includes_only_safe_idle_policy_metadata(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -21,7 +21,7 @@ class TrayMenuTests(unittest.TestCase):
         self.indicator._menu(50, (300, 400))
 
         self.api.AppendMenuW.assert_has_calls([
-            mock.call(100, tray.MF_GRAYED, 0, "NPU Hybrid — Ready"),
+            mock.call(100, tray.MF_GRAYED, 0, "NPU Hybrid — Ready · no model loaded"),
             mock.call(200, tray.MF_CHECKED, tray.TOGGLE_EXPERIMENTS, "Show experimental models"),
             mock.call(200, 0, tray.TOGGLE_PREVIEW, "Follow main previews"),
             mock.call(100, tray.MF_POPUP, 200, "Advanced"),
@@ -38,13 +38,14 @@ class TrayMenuTests(unittest.TestCase):
         self.assertFalse(self.indicator.take_quit_request())
 
     def test_last_reply_is_a_single_disabled_row_above_advanced(self):
-        self.indicator.update("ready", advanced=False, last_reply="Hexagon → CPU · load 19.89 s")
+        self.indicator.update("model_loaded", advanced=False, loaded_model="Raptor & friends",
+                              last_reply="Hexagon → CPU · load 19.89 s")
         self.api.TrackPopupMenu.return_value = 0
 
         self.indicator._menu(50, (300, 400))
 
         self.assertEqual(self.api.AppendMenuW.call_args_list[:5], [
-            mock.call(100, tray.MF_GRAYED, 0, "NPU Hybrid — Ready"),
+            mock.call(100, tray.MF_GRAYED, 0, "NPU Hybrid — Loaded · Raptor && friends"),
             mock.call(100, tray.MF_GRAYED, 0, "Last reply — Hexagon → CPU · load 19.89 s"),
             mock.call(200, 0, tray.TOGGLE_EXPERIMENTS, "Show experimental models"),
             mock.call(200, 0, tray.TOGGLE_PREVIEW, "Follow main previews"),

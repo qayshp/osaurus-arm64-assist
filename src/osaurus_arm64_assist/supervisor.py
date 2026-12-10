@@ -44,6 +44,7 @@ class ServerController:
         self.catalog_visible = None
         self.model_sync_status = None
         self.model_ready = False
+        self.loaded_model = None
         self.last_reply = None
         self.last_refresh = float("-inf")
         self.log = (self.root / "logs" / "supervisor-commands.log").open("a", encoding="utf-8")
@@ -91,6 +92,7 @@ class ServerController:
 
     def running(self):
         self.model_ready = False
+        self.loaded_model = None
         self.last_reply = None
         self.origin = self.catalog_visible = self.model_sync_status = None
         value = self._state()
@@ -109,6 +111,10 @@ class ServerController:
             self.origin = origin
             self.catalog_visible = health.get("catalog_visible")
             self.model_ready = health.get("model_ready") is True
+            if self.model_ready:
+                name = health.get("active_model_label") or health.get("active_model")
+                if isinstance(name, str) and len(name) <= 128 and name.isprintable():
+                    self.loaded_model = name
             reply = health.get("last_reply")
             if isinstance(reply, str) and len(reply) <= 128 and reply.isprintable():
                 self.last_reply = reply
@@ -299,7 +305,7 @@ class LifecycleSupervisor:
         return {**result, "status": "stopping", "last_error": "server_stop_pending"}
 
 
-def update_indicator(indicator, status, model_ready, advanced, last_reply=None):
+def update_indicator(indicator, status, model_ready, advanced, last_reply=None, *, loaded_model=None):
     if status == "running":
         state = "model_loaded" if model_ready else "ready"
     elif status in ("retry_wait", "detection_unknown", "error", "stopping"):
@@ -308,7 +314,8 @@ def update_indicator(indicator, status, model_ready, advanced, last_reply=None):
         state = "starting"
     else:
         state = "waiting"
-    indicator.update(state, advanced=advanced, last_reply=last_reply if status == "running" else None)
+    indicator.update(state, advanced=advanced, last_reply=last_reply if status == "running" else None,
+                     loaded_model=loaded_model if state == "model_loaded" else None)
 
 
 class UpdateController:
@@ -501,7 +508,8 @@ def watch(config_path):
                 update = {"status": "error", "app_state": "unknown", "app_pids": [],
                           "last_error": "supervision_failed"}
             if indicator:
-                update_indicator(indicator, update["status"], controller.model_ready, advanced, controller.last_reply)
+                update_indicator(indicator, update["status"], controller.model_ready, advanced, controller.last_reply,
+                                 loaded_model=controller.loaded_model)
             update.update(show_experimental_models=advanced, tray_registered=bool(indicator and indicator.registered))
             if updater:
                 update.update(update_status=updater.state, update_version=updater.version,

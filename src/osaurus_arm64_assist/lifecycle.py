@@ -213,7 +213,14 @@ class Manager:
 
     def _load(self, profile):
         fingerprint = self._load_fingerprint(profile)
+        source = profile.get("_osaurus")
+        source_model = source.get("model_id") if isinstance(source, dict) else None
+        model_label = profile["id"]
+        if (isinstance(source_model, str) and 0 < len(source_model) <= 128 and source_model.isprintable()
+                and not source_model.startswith("/") and not any(char in source_model for char in ":\\")):
+            model_label = source_model
         if self._worker_reusable(fingerprint):
+            self.ready = {**self.ready, "model_label": model_label}
             self.active_profile = profile["id"]
             return False
         self._stop(); self.failure = None
@@ -237,7 +244,8 @@ class Manager:
             ready = self._receive(profile.get("load_timeout_seconds", 300))
             if ready.get("type") != "ready":
                 raise WorkerFailure(ready.get("message", "Model failed to initialize"))
-            self.ready, self.active_profile, self.fingerprint = ready, profile["id"], fingerprint
+            self.ready = {**ready, "model_label": model_label}
+            self.active_profile, self.fingerprint = profile["id"], fingerprint
             return True
         except WorkerFailure:
             self._stop()

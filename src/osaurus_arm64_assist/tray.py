@@ -123,6 +123,7 @@ class TrayIndicator:
         self._guid = _Guid.from_buffer_copy(uuid.UUID(str(icon_id or DEFAULT_ICON_ID)).bytes_le)
         self._lock = threading.Lock()
         self._status, self._advanced = "waiting", False
+        self._loaded_model = None
         self._last_reply = None
         self._closed = self._toggle_requested = self._quit_requested = False
         self._update_state, self._update_version, self._update_request = "idle", None, None
@@ -142,10 +143,11 @@ class TrayIndicator:
         with self._lock:
             return self._registered
 
-    def update(self, status: str, *, advanced: bool, last_reply=None):
+    def update(self, status: str, *, advanced: bool, last_reply=None, loaded_model=None):
         with self._lock:
             changed = (status, advanced) != (self._status, self._advanced)
             self._status, self._advanced = status, advanced
+            self._loaded_model = loaded_model
             self._last_reply = last_reply
             if not self._closed and self._window and (changed or not self._registered):
                 self._api.PostMessageW(self._window, UPDATE_ICON, 0, 0)
@@ -233,6 +235,10 @@ class TrayIndicator:
             return
         with self._lock:
             label = STATES.get(self._status, STATES["error"])[0]
+            if self._status == "model_loaded" and self._loaded_model:
+                label = "Loaded · " + self._loaded_model.replace("&", "&&")
+            elif self._status == "ready":
+                label = "Ready · no model loaded"
             advanced = self._advanced
             last_reply = self._last_reply
             update_state, update_version, preview = self._update_state, self._update_version, self._preview

@@ -326,6 +326,7 @@ class WorkerLifecycleTests(unittest.TestCase):
                 self.assertTrue(manager._load(profile))
             self.assertIsNone(manager.failure)
             self.assertEqual(manager.active_profile, "sample")
+            self.assertEqual(manager.ready["model_label"], "sample")
             manager._stop()
 
     def test_profile_switch_releases_old_worker_before_commit_sample(self):
@@ -358,8 +359,10 @@ class WorkerLifecycleTests(unittest.TestCase):
             manager.ready = {"type": "ready"}
             manager.fingerprint = manager._load_fingerprint(profile)
             with mock.patch.object(lifecycle, "memory_status", side_effect=AssertionError("No new allocation")):
-                self.assertFalse(manager._load({**profile, "id": "alias"}))
+                self.assertFalse(manager._load({**profile, "id": "alias",
+                                                "_osaurus": {"model_id": "Raptor-0.7-4B-Q6_K"}}))
             self.assertEqual(manager.active_profile, "alias")
+            self.assertEqual(manager.ready["model_label"], "Raptor-0.7-4B-Q6_K")
             self.assertTrue(manager.child.alive)
 
     def test_commit_rejection_never_attempts_optional_cpu_fallback(self):

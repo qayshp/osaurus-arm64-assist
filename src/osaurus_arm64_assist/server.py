@@ -215,15 +215,17 @@ class Handler(BaseHTTPRequestHandler):
             path = urlsplit(self.path).path.rstrip("/") or "/"
             if path in ("/", "/health"):
                 child = manager.child
+                ready, active_model = getattr(manager, "ready", None), manager.active_profile
                 try:
-                    loaded = bool(child and child.is_alive())
+                    loaded = bool(child and child.is_alive() and child is manager.child)
                 except (ValueError, OSError):
                     loaded = False
+                model_ready = loaded and bool(ready)
                 self.send_json(200, {"service": "osaurus-arm64-assist", "status": "ok", "version": __version__,
                     "pid": os.getpid(), "instance_id": self.server.instance_id,
                     "catalog_visible": self.server.catalog_visible,
-                    "model_loaded": loaded, "active_model": manager.active_profile if loaded else None,
-                    "model_ready": loaded and bool(getattr(manager, "ready", None)),
+                    "model_loaded": loaded, "active_model": active_model if loaded else None,
+                    "model_ready": model_ready, "active_model_label": ready.get("model_label") if model_ready else None,
                     "worker_job_attached": bool(manager.job and manager.job.handle),
                     "idle_policy": manager.idle_policy.snapshot() if getattr(manager, "idle_policy", None) else None,
                     "model_sync": sync_snapshot(manager),
