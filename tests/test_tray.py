@@ -12,7 +12,7 @@ class TrayMenuTests(unittest.TestCase):
             self.indicator = tray.TrayIndicator()
         self.addCleanup(self.indicator.close)
         self.api = self.indicator._api = mock.Mock()
-        self.api.CreatePopupMenu.side_effect = (100, 200)
+        self.api.CreatePopupMenu.side_effect = (100, 200, 100, 200)
 
     def test_advanced_selection_queues_one_action_and_reflects_current_state(self):
         self.indicator.update("ready", advanced=True)
@@ -44,13 +44,57 @@ class TrayMenuTests(unittest.TestCase):
 
         self.indicator._menu(50, (300, 400))
 
-        self.assertEqual(self.api.AppendMenuW.call_args_list[:5], [
+        self.assertEqual(self.api.AppendMenuW.call_args_list[:6], [
             mock.call(100, tray.MF_GRAYED, 0, "NPU Hybrid — Loaded · Raptor && friends"),
             mock.call(100, tray.MF_GRAYED, 0, "Last reply — Hexagon → CPU · load 19.89 s"),
+            mock.call(100, 0, tray.UNLOAD_MODEL, "Unload model"),
             mock.call(200, 0, tray.TOGGLE_EXPERIMENTS, "Show experimental models"),
             mock.call(200, 0, tray.TOGGLE_PREVIEW, "Follow main previews"),
             mock.call(100, tray.MF_POPUP, 200, "Advanced"),
         ])
+
+    def test_loaded_model_shows_memory_free_ram_and_unload(self):
+        self.indicator.update("model_loaded", advanced=False, loaded_model="Raptor",
+                              memory={"available_physical_bytes": 8 * 1024 ** 3,
+                                      "available_commit_bytes": 12 * 1024 ** 3},
+                              worker={"pid": 7, "working_set_bytes": 4 * 1024 ** 3})
+        self.api.TrackPopupMenu.return_value = 0
+
+        self.indicator._menu(50, (300, 400))
+
+        self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Model memory — 4.0 GiB")
+        self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Free RAM — 8.0 GiB")
+        self.api.AppendMenuW.assert_any_call(100, 0, tray.UNLOAD_MODEL, "Unload model")
+
+    def test_ready_menu_shows_free_ram_without_unload(self):
+        self.indicator.update("ready", advanced=False,
+                              memory={"available_physical_bytes": 6 * 1024 ** 3,
+                                      "available_commit_bytes": 9 * 1024 ** 3})
+        self.api.TrackPopupMenu.return_value = 0
+
+        self.indicator._menu(50, (300, 400))
+
+        self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Free RAM — 6.0 GiB")
+        labels = [call.args[3] for call in self.api.AppendMenuW.call_args_list if len(call.args) > 3]
+        self.assertNotIn("Unload model", labels)
+
+    def test_unload_selection_queues_one_request_and_shows_pending(self):
+        self.indicator.update("model_loaded", advanced=False, loaded_model="Raptor")
+        self.api.TrackPopupMenu.return_value = tray.UNLOAD_MODEL
+
+        self.indicator._menu(50, (300, 400))
+
+        self.assertTrue(self.indicator.take_unload_request())
+        self.assertFalse(self.indicator.take_unload_request())
+        self.api.TrackPopupMenu.return_value = 0
+        self.indicator._menu(50, (300, 400))
+        self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Unloading model…")
+
+    def test_format_bytes_uses_binary_units(self):
+        self.assertEqual(tray.format_bytes(4 * 1024 ** 3), "4.0 GiB")
+        self.assertEqual(tray.format_bytes(1536 * 1024 ** 2), "1.5 GiB")
+        self.assertEqual(tray.format_bytes(512 * 1024 ** 2), "512 MiB")
+        self.assertIsNone(tray.format_bytes(None))
 
     def test_quit_selection_queues_one_request_for_the_watcher(self):
         self.api.TrackPopupMenu.return_value = tray.QUIT_HELPER

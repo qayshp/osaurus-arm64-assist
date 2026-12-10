@@ -32,6 +32,8 @@ Hover over **NPU Hybrid** in the Windows notification area. Look under the `^` o
 
 The tray menu names the model the helper currently has loaded. After idle unload it shows **no model loaded**. Models loaded by Osaurus itself appear in the Osaurus tray menu.
 
+The menu also shows **Model memory** for the helper's model process and **Free RAM**. Choose **Unload model** to release the model now. If a request is active, the helper keeps the model loaded and writes the blocked unload to its log.
+
 After a reply through the helper, the tray menu shows **Last reply** with the engine used, model load time, and any fallback reason. Osaurus handles its own loading when the helper delegates a request, so that load time is unavailable.
 
 Choose **Advanced → Show experimental models** in the tray menu to see more profiles. That preference affects the model list. Saved chats and agents retain their model IDs.

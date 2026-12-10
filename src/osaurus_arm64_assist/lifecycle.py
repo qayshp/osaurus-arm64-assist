@@ -40,6 +40,56 @@ def memory_status():
     return {"available_physical_bytes": value.avail_phys, "available_commit_bytes": value.avail_page}
 
 
+class ProcessMemoryCounters(C.Structure):
+    _fields_ = [("cb", C.c_ulong), ("PageFaultCount", C.c_ulong),
+        ("PeakWorkingSetSize", C.c_size_t), ("WorkingSetSize", C.c_size_t),
+        ("QuotaPeakPagedPoolUsage", C.c_size_t), ("QuotaPagedPoolUsage", C.c_size_t),
+        ("QuotaPeakNonPagedPoolUsage", C.c_size_t), ("QuotaNonPagedPoolUsage", C.c_size_t),
+        ("PagefileUsage", C.c_size_t), ("PeakPagefileUsage", C.c_size_t),
+        ("PrivateUsage", C.c_size_t)]
+
+
+def process_memory(pid):
+    """Return resident and private bytes for a live process, or None."""
+    if os.name != "nt" or type(pid) is not int or pid <= 0:
+        return None
+    kernel = C.WinDLL("kernel32", use_last_error=True)
+    psapi = C.WinDLL("psapi", use_last_error=True)
+    kernel.OpenProcess.restype = C.c_void_p
+    kernel.OpenProcess.argtypes = [C.c_ulong, C.c_bool, C.c_ulong]
+    kernel.CloseHandle.argtypes = [C.c_void_p]
+    psapi.GetProcessMemoryInfo.argtypes = [C.c_void_p, C.POINTER(ProcessMemoryCounters), C.c_ulong]
+    handle = kernel.OpenProcess(0x0410, False, pid)  # QUERY_INFORMATION | VM_READ
+    if not handle:
+        return None
+    try:
+        counters = ProcessMemoryCounters(); counters.cb = C.sizeof(counters)
+        if not psapi.GetProcessMemoryInfo(handle, C.byref(counters), C.sizeof(counters)):
+            return None
+        return {"working_set_bytes": int(counters.WorkingSetSize)}
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def worker_status(child):
+    """Describe the live model process for the public health response."""
+    if os.name != "nt" or child is None:
+        return None
+    try:
+        if not child.is_alive():
+            return None
+        pid = child.pid
+    except (AttributeError, OSError, ValueError):
+        return None
+    try:
+        memory = process_memory(pid)
+    except (AttributeError, OSError, ValueError):
+        return None
+    if memory is None:
+        return None
+    return {"pid": pid, **memory}
+
+
 class BasicLimits(C.Structure):
     _fields_ = [("process_time", C.c_longlong), ("job_time", C.c_longlong), ("flags", C.c_ulong),
         ("min_ws", C.c_size_t), ("max_ws", C.c_size_t), ("active", C.c_ulong), ("affinity", C.c_size_t),

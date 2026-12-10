@@ -11,7 +11,7 @@ import uuid
 
 from . import __version__
 from .catalog import picker_profiles, show_experimental_models
-from .lifecycle import Manager, MemoryPressure, WorkerFailure, memory_status
+from .lifecycle import Manager, MemoryPressure, WorkerFailure, memory_status, worker_status
 from .osaurus_proxy import ProxyError, proxy_events
 from .protocol import normalize_request
 
@@ -229,7 +229,8 @@ class Handler(BaseHTTPRequestHandler):
                     "worker_job_attached": bool(manager.job and manager.job.handle),
                     "idle_policy": manager.idle_policy.snapshot() if getattr(manager, "idle_policy", None) else None,
                     "model_sync": sync_snapshot(manager),
-                    "memory": memory_status(), "last_reply": self.server.last_reply})
+                    "memory": memory_status(), "worker": worker_status(child) if loaded else None,
+                    "last_reply": self.server.last_reply})
                 return
             if not self.authorized():
                 self.error(401, "A valid companion API key is required", "authentication_error"); return

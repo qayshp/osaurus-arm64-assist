@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from osaurus_arm64_assist import supervisor
+from osaurus_arm64_assist import supervisor, tray
 
 OWNER = "11111111-1111-4111-8111-111111111111"
 INSTANCE = "22222222-2222-4222-8222-222222222222"
@@ -105,7 +105,8 @@ class LifecycleStateMachineTests(unittest.TestCase):
         ):
             supervisor.update_indicator(icon, status, model_ready, True, loaded_model="Raptor")
             icon.update.assert_called_with(expected, advanced=True, last_reply=None,
-                                           loaded_model="Raptor" if expected == "model_loaded" else None)
+                                           loaded_model="Raptor" if expected == "model_loaded" else None,
+                                           memory=None, worker=None)
 
     def test_absence_never_starts_and_needs_grace_plus_fresh_confirmation_to_stop(self):
         loop, monitor, controller = self.loop(sample("absent"), controller=FakeController(running=True))
@@ -235,6 +236,46 @@ class ControllerOwnershipTests(unittest.TestCase):
         self.request.return_value = self.health(pid=8, last_reply=label)
         self.assertFalse(self.controller.running())
         self.assertIsNone(self.controller.last_reply)
+
+    def test_health_memory_and_worker_values_are_bounded(self):
+        self.write_state()
+        self.request.return_value = self.health(
+            memory={"available_physical_bytes": 100, "available_commit_bytes": 200},
+            worker={"pid": 77, "working_set_bytes": 50})
+        self.assertTrue(self.controller.running())
+        self.assertEqual(self.controller.memory, {"available_physical_bytes": 100, "available_commit_bytes": 200})
+        self.assertEqual(self.controller.worker, {"pid": 77, "working_set_bytes": 50})
+        self.request.return_value = self.health(
+            memory={"available_physical_bytes": -1, "available_commit_bytes": 200},
+            worker={"pid": True, "working_set_bytes": 50})
+        self.assertTrue(self.controller.running())
+        self.assertIsNone(self.controller.memory)
+        self.assertIsNone(self.controller.worker)
+
+    def test_unload_posts_under_the_api_key_and_clears_the_live_model(self):
+        self.controller.origin = ORIGIN
+        self.controller.model_ready = True
+        self.controller.loaded_model = "Raptor"
+        with mock.patch.object(supervisor.ServerController, "_post_status",
+                               return_value=(200, {"status": "unloaded"})) as post:
+            self.assertEqual(self.controller.unload(CONFIG), "unloaded")
+        post.assert_called_once_with(ORIGIN, "/admin/unload", CONFIG["api_key"], {})
+        self.assertFalse(self.controller.model_ready)
+        self.assertIsNone(self.controller.loaded_model)
+
+    def test_unload_busy_keeps_the_model_visible(self):
+        self.controller.origin = ORIGIN
+        self.controller.model_ready = True
+        self.controller.loaded_model = "Raptor"
+        with mock.patch.object(supervisor.ServerController, "_post_status", return_value=(409, None)):
+            self.assertEqual(self.controller.unload(CONFIG), "busy")
+        self.assertTrue(self.controller.model_ready)
+        self.assertEqual(self.controller.loaded_model, "Raptor")
+
+    def test_unload_without_a_loaded_model_does_not_contact_the_server(self):
+        with mock.patch.object(supervisor.ServerController, "_post_status") as post:
+            self.assertEqual(self.controller.unload(CONFIG), "not_loaded")
+        post.assert_not_called()
 
     def test_ready_model_state_only_comes_from_verified_owned_listener(self):
         self.write_state()
@@ -567,6 +608,54 @@ class StateAndWatchTests(unittest.TestCase):
             self.assertEqual((states[0]["app_state"], states[0]["update_version"]), ("absent", "0.1.7"))
             self.assertEqual(controller.start_count, 0)
 
+    def test_watch_unload_request_clears_the_pending_label(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root/".osaurus-arm64-assist-install.json").write_text(json.dumps({
+                "product": supervisor.PRODUCT, "root": str(root), "installation_id": OWNER}), encoding="utf-8")
+            monitor, controller = FakeMonitor(sample()), FakeController(running=True)
+            controller.model_ready = True
+            controller.loaded_model = "Raptor"
+            controller.memory = {"available_physical_bytes": 8 * 1024 ** 3,
+                                 "available_commit_bytes": 12 * 1024 ** 3}
+            controller.worker = {"pid": 7, "working_set_bytes": 4 * 1024 ** 3}
+            controller.unload = mock.Mock(return_value="busy")
+            mutex = mock.Mock()
+            with mock.patch.object(tray.TrayIndicator, "_run"):
+                indicator = tray.TrayIndicator(icon_id=OWNER)
+            self.addCleanup(indicator.close)
+            indicator._api = mock.Mock()
+            indicator._api.CreatePopupMenu.side_effect = (100, 200, 100, 200, 100, 200)
+            indicator.update("model_loaded", advanced=False, loaded_model="Raptor",
+                             memory=controller.memory, worker=controller.worker)
+            indicator._api.TrackPopupMenu.return_value = tray.UNLOAD_MODEL
+            indicator._menu(50, (300, 400))
+            self.assertTrue(indicator._unload_pending)
+            indicator._api.TrackPopupMenu.return_value = 0
+            indicator._menu(50, (300, 400))
+            indicator._api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Unloading model…")
+
+            fake_os = SimpleNamespace(name="nt", path=os.path, devnull=os.devnull)
+            with mock.patch.object(supervisor, "os", fake_os), \
+                    mock.patch.object(supervisor, "own_identity", return_value={"pid": 123, "creation_filetime": 456, "session_id": 1}), \
+                    mock.patch.object(supervisor, "SingleInstance", return_value=mutex), \
+                    mock.patch.object(supervisor, "AppMonitor", return_value=monitor), \
+                    mock.patch.object(supervisor, "ServerController", return_value=controller), \
+                    mock.patch.object(supervisor, "UpdateController", return_value=None), \
+                    mock.patch("osaurus_arm64_assist.tray.TrayIndicator", return_value=indicator), \
+                    mock.patch.object(supervisor.configuration, "load", side_effect=(
+                        {"auto_start": True}, {"auto_start": False})), \
+                    mock.patch.object(supervisor.time, "sleep"):
+                supervisor.watch(root/"config.json")
+
+            controller.unload.assert_called_once_with({"auto_start": True})
+            self.assertFalse(indicator._unload_pending)
+            indicator._api.TrackPopupMenu.return_value = 0
+            indicator._menu(50, (300, 400))
+            labels = [call.args[3] for call in indicator._api.AppendMenuW.call_args_list if len(call.args) > 3]
+            self.assertIn("Unload model", labels)
+            self.assertEqual(labels.count("Unloading model…"), 1)
+
     def test_disabled_configuration_closes_watcher_resources_without_sampling_or_starting(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder); config_path = root/"config.json"
@@ -629,7 +718,8 @@ class StateAndWatchTests(unittest.TestCase):
             self.assertEqual(controller.stop_count, 2)
             self.assertFalse(controller.is_running)
             self.assertEqual((monitor.closed, controller.closed), (1, 1))
-            indicator.update.assert_any_call("error", advanced=False, last_reply=None, loaded_model=None)
+            indicator.update.assert_any_call("error", advanced=False, last_reply=None, loaded_model=None,
+                                             memory=None, worker=None)
             indicator.close.assert_called_once()
             mutex.close.assert_called_once()
             self.assertFalse(state_path.exists())
