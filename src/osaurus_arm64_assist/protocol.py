@@ -37,6 +37,130 @@ def validate_arguments(schema, arguments):
     fastjsonschema.compile(schema, use_default=False)(arguments)
 
 
+SCHEMA_TYPES = ("object", "array", "string", "integer", "number", "boolean")
+SCHEMA_KEYWORDS = {"type", "properties", "required", "additionalProperties", "items", "enum", "description"}
+SCALAR_RULES = {"string": "string", "integer": "integer", "number": "number", "boolean": "boolean"}
+MAX_OPTIONAL_PROPERTIES = 6
+
+
+def _enum_matches(value, kind):
+    if kind == "boolean":
+        return isinstance(value, bool)
+    if kind == "string":
+        return isinstance(value, str)
+    if kind == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if kind == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return False
+
+
+def validate_json_schema(schema, path="schema", depth=0):
+    """Accept the small JSON Schema subset this decoder can constrain."""
+    if not isinstance(schema, dict):
+        raise ValueError(f"{path} must be a JSON Schema object")
+    if depth > 8:
+        raise ValueError("JSON Schema output is nested too deeply")
+    for keyword in schema:
+        if keyword not in SCHEMA_KEYWORDS:
+            raise ValueError(f"JSON Schema keyword not supported: {keyword}")
+    if "description" in schema and not isinstance(schema["description"], str):
+        raise ValueError(f"{path}.description must be a string")
+    kind = schema.get("type")
+    if kind not in SCHEMA_TYPES:
+        raise ValueError(f"{path}.type must be one of {', '.join(SCHEMA_TYPES)}")
+    if "enum" in schema:
+        values = schema["enum"]
+        if kind in ("object", "array") or not isinstance(values, list) or not 1 <= len(values) <= 256:
+            raise ValueError(f"{path}.enum must list one to 256 values of its declared type")
+        if any(not _enum_matches(value, kind) for value in values):
+            raise ValueError(f"{path}.enum values must match the declared {kind} type")
+    if kind == "object":
+        properties, required = schema.get("properties", {}), schema.get("required", [])
+        if not isinstance(properties, dict):
+            raise ValueError(f"{path}.properties must be an object")
+        if not isinstance(required, list) or any(not isinstance(name, str) for name in required):
+            raise ValueError(f"{path}.required must be a list of property names")
+        if len(set(required)) != len(required) or any(name not in properties for name in required):
+            raise ValueError(f"{path}.required must name declared properties once")
+        if schema.get("additionalProperties", False) is not False:
+            raise ValueError(f"{path} must set additionalProperties to false; open objects are not supported")
+        if "items" in schema:
+            raise ValueError(f"{path}.items is only supported for arrays")
+        for name, child in properties.items():
+            if not isinstance(name, str) or not 1 <= len(name) <= 64:
+                raise ValueError(f"{path} property names must be one to 64 characters")
+            validate_json_schema(child, f"{path}.{name}", depth + 1)
+    elif kind == "array":
+        if "items" not in schema:
+            raise ValueError(f"{path}.items is required for an array")
+        for keyword in ("properties", "required", "additionalProperties"):
+            if keyword in schema:
+                raise ValueError(f"{path}.{keyword} is only supported for objects")
+        validate_json_schema(schema["items"], f"{path}.items", depth + 1)
+    else:
+        for keyword in ("properties", "required", "additionalProperties", "items"):
+            if keyword in schema:
+                raise ValueError(f"{path}.{keyword} is only supported for objects or arrays")
+    return schema
+
+
+def _grammar_literal(value):
+    if isinstance(value, bool):
+        return '"true"' if value else '"false"'
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _grammar_value(schema, rules, counter, depth=0):
+    """Return the name of a rule that matches this value and trailing space."""
+    if "enum" in schema:
+        name = f"enum{counter[0]}"; counter[0] += 1
+        choices = " | ".join(_grammar_literal(value) for value in schema["enum"])
+        rules.append(f"{name} ::= ( {choices} ) ws")
+        return name
+    kind = schema["type"]
+    if kind in SCALAR_RULES:
+        return SCALAR_RULES[kind]
+    if kind == "array":
+        inner = _grammar_value(schema["items"], rules, counter, depth + 1)
+        name = f"array{counter[0]}"; counter[0] += 1
+        rules.append(f'{name} ::= "[" ws ( {inner} ("," ws {inner})* )? "]" ws')
+        return name
+    return _grammar_object(schema, rules, counter, depth + 1)
+
+
+def _grammar_object(schema, rules, counter, depth=0):
+    name = f"object{counter[0]}"; counter[0] += 1
+    fields = list(schema.get("properties", {}).items())
+    if not fields:
+        rules.append(f'{name} ::= "{{" ws "}}" ws')
+        return name
+    required = set(schema.get("required", []))
+    parts = []
+    for key, child in fields:
+        value = _grammar_value(child, rules, counter, depth)
+        parts.append((f'{json.dumps(key, ensure_ascii=False)} ws ":" ws {value}', key in required))
+    optional = [index for index, (_, is_required) in enumerate(parts) if not is_required]
+    if len(optional) > MAX_OPTIONAL_PROPERTIES:
+        raise ValueError(f"JSON Schema output allows at most {MAX_OPTIONAL_PROPERTIES} optional properties per object")
+    alternatives = []
+    for mask in range(1 << len(optional)):
+        chosen = {optional[bit] for bit in range(len(optional)) if mask >> bit & 1}
+        fields_text = [text for index, (text, is_required) in enumerate(parts) if is_required or index in chosen]
+        alternatives.append(' "," ws '.join(fields_text))
+    body = " | ".join(alternatives)
+    if "" in alternatives:
+        body = "( " + " | ".join(alternative for alternative in alternatives if alternative) + " )?"
+    rules.append(f'{name} ::= "{{" ws ( {body} ) "}}" ws')
+    return name
+
+
+def json_schema_grammar(schema):
+    rules, counter = [], [0]
+    root = _grammar_object(validate_json_schema(schema), rules, counter)
+    return "root ::= ws " + root + "\n" + "\n".join(rules) + "\n" + JSON_RULES
+
+
 def normalize_request(body):
     if not isinstance(body, dict):
         raise ValueError("Request must be a JSON object")
@@ -129,10 +253,29 @@ def normalize_request(body):
     if not isinstance(response_format, dict):
         raise ValueError("response_format must be an object")
     response_format = {"type": "text", **response_format}
-    if response_format.get("type") not in ("text", "json_object"):
-        raise ValueError("Only text and json_object response formats are supported; JSON Schema output is not implemented")
-    if response_format["type"] == "json_object" and tools:
-        raise ValueError("Use either JSON object output or tools in one request")
+    if response_format.get("type") not in ("text", "json_object", "json_schema"):
+        raise ValueError("Only text, json_object and json_schema response formats are supported")
+    if response_format["type"] != "text" and tools:
+        raise ValueError("Use either structured output or tools in one request")
+    if response_format["type"] == "json_schema":
+        definition = response_format.get("json_schema")
+        if not isinstance(definition, dict):
+            raise ValueError("response_format.json_schema must be an object")
+        for keyword in definition:
+            if keyword not in ("name", "schema", "strict", "description"):
+                raise ValueError(f"response_format.json_schema keyword not supported: {keyword}")
+        name = definition.get("name", "response")
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,63}", name):
+            raise ValueError("response_format.json_schema.name must be a short identifier")
+        if definition.get("strict", True) is not True:
+            raise ValueError("JSON Schema output needs strict mode")
+        schema = definition.get("schema")
+        if not isinstance(schema, dict):
+            raise ValueError("response_format.json_schema.schema must be an object")
+        validate_json_schema(schema)
+        if schema.get("type") != "object":
+            raise ValueError("JSON Schema output needs an object at the root")
+        response_format = {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}}
     stop = body.get("stop", [])
     if stop is None:
         stop = []
@@ -140,7 +283,7 @@ def normalize_request(body):
         stop = [stop]
     if not isinstance(stop, list) or len(stop) > 8 or any(not isinstance(x, str) or not 1 <= len(x) <= 256 for x in stop):
         raise ValueError("stop must contain at most eight short nonempty strings")
-    if stop and (response_format["type"] == "json_object" or choice == "required" or isinstance(choice, dict)):
+    if stop and (response_format["type"] != "text" or choice == "required" or isinstance(choice, dict)):
         raise ValueError("Stop strings cannot be combined with forced tool calls or JSON object output")
     maximum = body.get("max_completion_tokens", body.get("max_tokens", 256))
     if isinstance(maximum, bool) or not isinstance(maximum, int) or not 1 <= maximum <= 131072:
@@ -192,7 +335,7 @@ class ChatTemplate:
             if isinstance(choice, dict):
                 instruction += " Call " + choice["function"]["name"] + "."
             messages.insert(0, {"role": "system", "content": instruction})
-        if request["response_format"]["type"] == "json_object":
+        if request["response_format"]["type"] in ("json_object", "json_schema"):
             messages = [{"role": "system", "content": "Return one JSON object, without Markdown."}] + messages
         kwargs = {"enable_thinking": False, **request.get("chat_template_kwargs", {})}
         return self.template.render(messages=messages, tools=tools, add_generation_prompt=True,
@@ -221,6 +364,8 @@ def resolve_local_schema(schema, root):
 def grammar_for(request, architecture):
     if request["response_format"]["type"] == "json_object":
         return "root ::= ws object\n" + JSON_RULES
+    if request["response_format"]["type"] == "json_schema":
+        return json_schema_grammar(request["response_format"]["json_schema"]["schema"])
     choice = request["tool_choice"]
     if not (choice == "required" or isinstance(choice, dict)):
         return None

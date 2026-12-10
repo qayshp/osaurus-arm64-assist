@@ -30,7 +30,7 @@ def entry(connection, runtime_dir, profile, log_path, parent_pid):
         sys.stdout = sys.stderr = log
         threading.Thread(target=watch_parent, args=(parent_pid,), daemon=True).start()
         from .engine import Engine
-        from .protocol import parse_tool_calls
+        from .protocol import parse_tool_calls, validate_arguments
         import json
         engine = None
         try:
@@ -61,10 +61,16 @@ def entry(connection, runtime_dir, profile, log_path, parent_pid):
                         continue
                     started = time.perf_counter()
                     message = {"role": "assistant", "content": finished["text"]}
-                    if request["response_format"]["type"] == "json_object":
+                    structured = request["response_format"]["type"]
+                    if structured in ("json_object", "json_schema"):
                         parsed = json.loads(finished["text"])
                         if not isinstance(parsed, dict):
                             raise ValueError("Model did not complete a JSON object")
+                        if structured == "json_schema":
+                            try:
+                                validate_arguments(request["response_format"]["json_schema"]["schema"], parsed)
+                            except Exception as error:
+                                raise ValueError(f"Model output did not match the JSON Schema: {error}") from error
                     if request["tools"] and request["tool_choice"] != "none":
                         content, calls = parse_tool_calls(finished["text"], request["tools"])
                         if calls:
