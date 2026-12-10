@@ -5,7 +5,9 @@ param(
     [string]$OutputDirectory,
     [string]$PreviewRunNumber,
     [string]$PreviewRunId,
-    [string]$PreviewCommit
+    [string]$PreviewCommit,
+    [string]$CertificateThumbprint,
+    [string]$PfxPath
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -26,6 +28,62 @@ if ($Version -and $Version -cne $packageVersion) {
     throw "Requested version $Version does not match package version $packageVersion."
 }
 if (-not $IsWindows) { throw 'Run this build on Windows.' }
+
+function Find-SignTool {
+    $command = Get-Command -Name 'signtool.exe' -CommandType Application -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    $roots = @()
+    if (${env:ProgramFiles(x86)}) { $roots += Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin' }
+    if ($env:ProgramFiles) { $roots += Join-Path $env:ProgramFiles 'Windows Kits\10\bin' }
+    foreach ($root in $roots) {
+        if (-not (Test-Path -LiteralPath $root)) { continue }
+        $versions = Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '\A10\.' } | Sort-Object Name -Descending
+        foreach ($version in $versions) {
+            foreach ($architecture in @('arm64', 'x64')) {
+                $candidate = Join-Path $version.FullName "$architecture\signtool.exe"
+                if (Test-Path -LiteralPath $candidate) { return $candidate }
+            }
+        }
+    }
+    return $null
+}
+
+function Invoke-FileSigning([string]$path) {
+    & $script:signTool sign /sha1 $script:signingThumbprint /fd SHA256 /tr 'http://timestamp.digicert.com' /td SHA256 $path
+    if ($LASTEXITCODE -ne 0) { throw "signtool.exe failed to sign $path." }
+    $signature = Get-AuthenticodeSignature -LiteralPath $path
+    if ($signature.Status -ne 'Valid') {
+        throw "$path does not have a valid signature: $($signature.StatusMessage)"
+    }
+}
+
+# Signing is opt-in. A certificate comes from either its thumbprint in the
+# current user or machine store, or a PFX file whose password is read from
+# OSAURUS_ASSIST_PFX_PASSWORD so no secret lands in the script or a command line.
+$signingKeys = @($PSBoundParameters.Keys | Where-Object { $_ -in 'CertificateThumbprint', 'PfxPath' })
+$signTool = $null
+$signingThumbprint = $null
+$importedCertificate = $null
+if ($signingKeys.Count) {
+    if ($signingKeys.Count -ne 1) { throw 'Supply either -CertificateThumbprint or -PfxPath, not both.' }
+    $signTool = Find-SignTool
+    if (-not $signTool) { throw 'signtool.exe was not found. Install the Windows SDK, or add signtool.exe to PATH.' }
+    if ($PfxPath) {
+        $pfx = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PfxPath)
+        if (-not (Test-Path -LiteralPath $pfx -PathType Leaf)) { throw "PFX file not found: $pfx" }
+        if (-not $env:OSAURUS_ASSIST_PFX_PASSWORD) { throw 'Set OSAURUS_ASSIST_PFX_PASSWORD to the PFX password before signing.' }
+        $securePassword = ConvertTo-SecureString -String $env:OSAURUS_ASSIST_PFX_PASSWORD -AsPlainText -Force
+        $importedCertificate = Import-PfxCertificate -FilePath $pfx -CertStoreLocation 'Cert:\CurrentUser\My' -Password $securePassword
+        $signingThumbprint = $importedCertificate.Thumbprint
+    } else {
+        $signingThumbprint = ($CertificateThumbprint -replace '\s', '').ToUpperInvariant()
+        if ($signingThumbprint -notmatch '\A[0-9A-F]{40,64}\z') { throw 'Certificate thumbprint must be hexadecimal.' }
+        $candidate = Get-ChildItem -Path 'Cert:\CurrentUser\My', 'Cert:\LocalMachine\My' -ErrorAction SilentlyContinue |
+            Where-Object { $_.Thumbprint -eq $signingThumbprint -and $_.HasPrivateKey } | Select-Object -First 1
+        if (-not $candidate) { throw 'No certificate with this thumbprint and a private key is installed for the current user or machine.' }
+    }
+}
 
 $previewParameters = @($PSBoundParameters.Keys | Where-Object { $_ -in 'PreviewRunNumber', 'PreviewRunId', 'PreviewCommit' })
 $previewManifest = $null
@@ -120,9 +178,17 @@ try {
     $null = [IO.Directory]::CreateDirectory($destination)
     $installer = Join-Path $destination "OsaurusArm64Assist-$packageVersion-win-arm64.exe"
     Copy-Item -LiteralPath $exe -Destination $installer -Force
+    if ($signingKeys.Count) {
+        Invoke-FileSigning $exe
+        Invoke-FileSigning $installer
+        Write-Output "Signed with certificate $signingThumbprint"
+    }
     if ($previewManifest) { Copy-Item -LiteralPath $previewFile -Destination $destination -Force }
     Write-Output "Built $installer"
 } finally {
+    if ($importedCertificate) {
+        Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + $importedCertificate.Thumbprint) -Force -ErrorAction SilentlyContinue
+    }
     Pop-Location
     # Only remove the isolated directory created by this run.
     $scratchParent = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
