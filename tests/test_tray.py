@@ -90,6 +90,80 @@ class TrayMenuTests(unittest.TestCase):
         self.indicator._menu(50, (300, 400))
         self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Unloading model…")
 
+    def test_low_memory_row_and_tooltip_follow_the_configured_floor(self):
+        self.indicator.update("ready", advanced=False,
+                              memory={"available_physical_bytes": 512 * 1024 ** 2,
+                                      "available_commit_bytes": 4 * 1024 ** 3},
+                              memory_floor_bytes=1024 * 1024 ** 2)
+        self.api.TrackPopupMenu.return_value = 0
+
+        self.indicator._menu(50, (300, 400))
+
+        self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Low memory — free 512 MiB")
+        self.api.LoadIconW.return_value = 321
+        self.indicator._publish(50)
+        _, data = self.api.Shell_NotifyIconW.call_args.args
+        self.assertEqual(data._obj.szTip, "NPU Hybrid — Ready · low memory")
+
+    def test_free_memory_at_the_floor_is_not_a_warning(self):
+        self.indicator.update("ready", advanced=False,
+                              memory={"available_physical_bytes": 1024 ** 3},
+                              memory_floor_bytes=1024 ** 3)
+        self.api.TrackPopupMenu.return_value = 0
+
+        self.indicator._menu(50, (300, 400))
+
+        labels = [call.args[3] for call in self.api.AppendMenuW.call_args_list
+                  if len(call.args) > 3 and isinstance(call.args[3], str)]
+        self.assertFalse(any(label.startswith("Low memory") for label in labels))
+
+    def test_low_memory_needs_both_facts(self):
+        self.assertFalse(tray.low_memory(None, 1024))
+        self.assertFalse(tray.low_memory({"available_physical_bytes": 1}, None))
+        self.assertFalse(tray.low_memory({"available_physical_bytes": True}, 1024))
+        self.assertTrue(tray.low_memory({"available_physical_bytes": 1}, 1024))
+
+    def test_busy_row_sits_above_free_ram(self):
+        self.indicator.update("ready", advanced=False, busy=True,
+                              memory={"available_physical_bytes": 6 * 1024 ** 3})
+        self.api.TrackPopupMenu.return_value = 0
+
+        self.indicator._menu(50, (300, 400))
+
+        self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Busy — a reply is running")
+
+    def test_unload_result_replaces_the_pending_label_with_a_notice(self):
+        self.indicator.update("model_loaded", advanced=False, loaded_model="Raptor")
+        self.indicator.finish_unload("busy")
+        self.indicator.update("ready", advanced=False)
+        self.api.TrackPopupMenu.return_value = 0
+
+        self.indicator._menu(50, (300, 400))
+
+        self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Model busy — a reply is running")
+        self.assertFalse(self.indicator._unload_pending)
+
+    def test_unknown_unload_failure_names_the_log(self):
+        self.indicator.update("ready", advanced=False)
+        self.indicator.finish_unload("TypeError")
+        self.api.TrackPopupMenu.return_value = 0
+
+        self.indicator._menu(50, (300, 400))
+
+        self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Unload failed — see the helper log")
+
+    def test_loading_a_model_again_hides_the_old_unload_notice(self):
+        self.indicator.update("ready", advanced=False)
+        self.indicator.finish_unload("unloaded")
+        self.indicator.update("model_loaded", advanced=False, loaded_model="Raptor")
+        self.api.TrackPopupMenu.return_value = 0
+
+        self.indicator._menu(50, (300, 400))
+
+        labels = [call.args[3] for call in self.api.AppendMenuW.call_args_list
+                  if len(call.args) > 3 and isinstance(call.args[3], str)]
+        self.assertNotIn("Model unloaded", labels)
+
     def test_format_bytes_uses_binary_units(self):
         self.assertEqual(tray.format_bytes(4 * 1024 ** 3), "4.0 GiB")
         self.assertEqual(tray.format_bytes(1536 * 1024 ** 2), "1.5 GiB")

@@ -90,6 +90,12 @@ The timer measures activity in the companion worker, so native-model activity el
 
 The preference reader uses an internal Windows app API observed on Osaurus 1.0.3, with bounded read-only requests and validated fallback behavior. See [the idle-policy reference](idle-policy.md) for discovery, authentication and advanced configuration. The earlier 0.1.0 acceptance receipts describe that earlier package and are unchanged.
 
+## When the helper is busy or low on memory
+
+The helper runs one reply at a time. A second `POST /v1/chat/completions` while a reply is active returns HTTP 429 with `Retry-After: 1` and the error type `rate_limit_error`. Osaurus retries or shows the error. Extend `queue_seconds` (0 to 60, 0 by default) to let the second request wait for the slot instead. After the wait it still returns 429.
+
+`GET /health` reports `busy: true` while a reply holds the slot. The tray menu shows **Busy — a reply is running** at the same time.
+
 ## When automatic startup or shutdown differs from expectations
 
 Companion 0.1.2 enables a hidden, per-user login watcher by default. It starts the companion server when the official Store Osaurus app is running in the same Windows user session, and stops the server/model workers after a true app exit and short confirmation delay. A minimized window or a window closed to the system tray still belongs to a running app, so the companion stays available; its separate idle policy can release model weights meanwhile.

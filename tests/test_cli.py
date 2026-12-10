@@ -227,6 +227,14 @@ class CommandLineTests(unittest.TestCase):
                 self.assertIn("error", json.loads(error))
                 self.assertEqual(self.settings.read_bytes(), before)
 
+    def test_inference_queue_seconds_are_bounded_and_default_to_off(self):
+        value = config.new_config(self.runtime)
+        self.assertEqual(config.validate(value)["queue_seconds"], 0)
+        for invalid in (-1, 61, "5", True, 2.5):
+            with self.subTest(invalid=invalid):
+                value = config.new_config(self.runtime); value["queue_seconds"] = invalid
+                with self.assertRaises(ValueError): config.validate(value)
+
     def test_loopback_idle_endpoint_options_pass_validation_without_network_calls(self):
         for endpoint in ("auto", "http://127.0.0.1:1337", "http://localhost:1444/", "http://[::1]:1337"):
             with self.subTest(endpoint=endpoint):

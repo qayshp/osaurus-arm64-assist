@@ -32,7 +32,11 @@ Hover over **NPU Hybrid** in the Windows notification area. Look under the `^` o
 
 The tray menu names the model the helper currently has loaded. After idle unload it shows **no model loaded**. Models loaded by Osaurus itself appear in the Osaurus tray menu.
 
-The menu also shows **Model memory** for the helper's model process and **Free RAM**. Choose **Unload model** to release the model now. If a request is active, the helper keeps the model loaded and writes the blocked unload to its log.
+The menu also shows **Model memory** for the helper's model process and **Free RAM**. Choose **Unload model** to release the model now. While a reply runs, the menu shows **Busy — a reply is running**.
+
+If free RAM falls below `memory_floor_mib`, the menu shows **Low memory — free …** and the tooltip adds **· low memory**. This warning uses free physical RAM. The load and guard checks still use system commit.
+
+After an unload, the menu shows the result for a moment: **Model unloaded**, **Model busy — a reply is running**, or **Unload failed — see the helper log**. A busy result keeps the model loaded. Loading a model again hides the old notice.
 
 After a reply through the helper, the tray menu shows **Last reply** with the engine used, model load time, and any fallback reason. Osaurus handles its own loading when the helper delegates a request, so that load time is unavailable.
 
