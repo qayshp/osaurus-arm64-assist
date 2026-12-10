@@ -235,6 +235,16 @@ class CommandLineTests(unittest.TestCase):
                 value = config.new_config(self.runtime); value["queue_seconds"] = invalid
                 with self.assertRaises(ValueError): config.validate(value)
 
+    def test_prompt_cache_switch_defaults_to_off_and_needs_a_boolean(self):
+        value = config.new_config(self.runtime)
+        self.assertIs(config.validate(value)["prompt_cache"], False)
+        for invalid in (0, 1, "true", None):
+            with self.subTest(invalid=invalid):
+                value = config.new_config(self.runtime); value["prompt_cache"] = invalid
+                with self.assertRaises(ValueError): config.validate(value)
+        value = config.new_config(self.runtime); value["prompt_cache"] = True
+        self.assertIs(config.validate(value)["prompt_cache"], True)
+
     def test_loopback_idle_endpoint_options_pass_validation_without_network_calls(self):
         for endpoint in ("auto", "http://127.0.0.1:1337", "http://localhost:1444/", "http://[::1]:1337"):
             with self.subTest(endpoint=endpoint):

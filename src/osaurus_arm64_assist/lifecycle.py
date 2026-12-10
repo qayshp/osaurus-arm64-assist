@@ -248,8 +248,10 @@ class Manager:
         stat = path.stat()
         load_keys = ("mode", "path", "context", "threads", "batch_threads", "batch", "microbatch", "power_mode",
                      "repack", "gpu_layers", "flash_attention", "swa_full", "kv_unified", "kv_offload", "op_offload",
-                     "allow_experimental_architecture", "chat_template", "template_kwargs")
+                     "allow_experimental_architecture", "chat_template", "template_kwargs", "prompt_cache")
         load_settings = {name: profile[name] for name in load_keys if name in profile}
+        # The switch is global, so a fingerprint from a bare profile still matches.
+        load_settings.setdefault("prompt_cache", self.config.get("prompt_cache", False))
         # Runtime paths are restart-only configuration. Normalize aliases/case
         # without rehashing native libraries on every resident request.
         runtime = os.path.normcase(str(Path(self.config["runtime_dir"]).resolve()))
@@ -261,7 +263,12 @@ class Manager:
         except (OSError, ValueError):
             return False
 
+    def _engine_profile(self, profile):
+        """Hand the global prompt-cache switch to the worker as a load setting."""
+        return {**profile, "prompt_cache": self.config.get("prompt_cache", False)}
+
     def _load(self, profile):
+        profile = self._engine_profile(profile)
         fingerprint = self._load_fingerprint(profile)
         source = profile.get("_osaurus")
         source_model = source.get("model_id") if isinstance(source, dict) else None
@@ -369,6 +376,7 @@ class Manager:
 
     def native_admission(self, profile, config):
         """Avoid adding a new worker while Osaurus already retains a model."""
+        profile = self._engine_profile(profile)
         try:
             if self._worker_reusable(self._load_fingerprint(profile)):
                 return None

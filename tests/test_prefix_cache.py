@@ -27,8 +27,9 @@ class FakeContext:
         self.context = name
 
 
-def fake_engine(api, cached, secondary=False):
+def fake_engine(api, cached, secondary=False, prompt_cache=True):
     instance = Engine.__new__(Engine)
+    instance.profile = {"prompt_cache": prompt_cache}
     instance.api = api
     instance.primary = FakeContext("primary")
     instance.secondary = FakeContext("secondary") if secondary else None
@@ -90,6 +91,15 @@ class PrepareContextTests(unittest.TestCase):
         api = FakeApi(lambda memory, seq, start, end: calls.append((memory, seq, start, end)) or True)
         engine = fake_engine(api, [7])
         reuse, _ = engine._prepare_contexts([7])
+        self.assertEqual(reuse, 0)
+        self.assertEqual(calls, [])
+        self.assertEqual(len(api.cleared), 1)
+
+    def test_switch_off_clears_even_an_identical_prompt(self):
+        calls = []
+        api = FakeApi(lambda memory, seq, start, end: calls.append((memory, seq, start, end)) or True)
+        engine = fake_engine(api, [1, 2, 3], prompt_cache=False)
+        reuse, _ = engine._prepare_contexts([1, 2, 3])
         self.assertEqual(reuse, 0)
         self.assertEqual(calls, [])
         self.assertEqual(len(api.cleared), 1)

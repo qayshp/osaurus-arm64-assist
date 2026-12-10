@@ -107,7 +107,9 @@ class Engine:
 
         One token is always decoded again so the sampler has fresh logits.
         """
-        previous = getattr(self, "cached_tokens", None)
+        profile = getattr(self, "profile", None)
+        enabled = isinstance(profile, dict) and profile.get("prompt_cache") is True
+        previous = getattr(self, "cached_tokens", None) if enabled else None
         self.cached_tokens = None
         reuse = min(common_prefix_length(previous, ids), len(ids)-1) if previous else 0
         started = time.perf_counter()
