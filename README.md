@@ -13,6 +13,8 @@ Raptor Hybrid is worth trying for longer prompts, such as summarizing a document
 - **Native ARM64 Python 3.11 or newer** with `pip` and `venv`. Choose a Windows ARM64 installer. [Python downloads](https://www.python.org/downloads/windows/)
 - **A trusted signed DSP package** for the code that runs on the NPU. The Surface used in the benchmarks already had a compatible package registered. Helper setup downloads the pinned runtime for your Windows account. Machine-wide DSP provisioning is a separate step. [What signed provisioning requires](docs/support-and-troubleshooting.md#installable-software-and-machine-prerequisites-are-separate)
 
+Check your PC against the [hardware checklist](docs/hardware-checklist.md) before setup. The `doctor` command prints the same checks.
+
 This is community alpha software. Performance and compatibility depend on your model, drivers and available RAM. On the tested laptop, larger models and contexts sometimes came close to exhausting physical memory. [Support and troubleshooting](docs/support-and-troubleshooting.md)
 
 ## Quick start with existing models

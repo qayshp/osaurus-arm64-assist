@@ -129,18 +129,26 @@ def main(argv=None):
             from .server import serve
             serve(args.config, args.host, args.port, args.instance_id)
         elif args.command == "doctor":
+            from . import compat
             from .native import native_platform, verify_runtime
             from .lifecycle import memory_status
             runtime = verify_runtime(config["runtime_dir"])
             config, sync = effective_config(config, args.config)
+            checks = compat.collect(config, runtime)
             report = {"version": __version__, "python_platform": sysconfig.get_platform(),
                 "native_arm64_python": native_platform(), "runtime_integrity": runtime,
                 "models": [{"id": model["id"], "mode": model["mode"], "exists": Path(model["path"]).is_file(),
                             "context_length": model.get("context",2048)} for model in config["models"]],
                 "memory": memory_status(), "execution_verified": False, "model_sync": sync,
+                "checks": checks, "first_fix": compat.first_action(checks),
                 "note": "File integrity and Python architecture are static checks. Run an explicit model self-test to establish backend execution; use scripts/Doctor.ps1 for signed DSP and OEM driver inventory."}
-            output(report)
-            if not native_platform() or not runtime["verified"]:
+            if args.json:
+                output(report)
+            else:
+                print(compat.table(checks))
+                print()
+                print(compat.first_action(checks))
+            if compat.failed(checks):
                 raise SystemExit(1)
         elif args.command == "models":
             if args.operation == "list":
