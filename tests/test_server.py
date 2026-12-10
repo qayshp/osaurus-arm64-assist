@@ -10,6 +10,7 @@ from unittest import mock
 
 from osaurus_arm64_assist.lifecycle import MemoryPressure, WorkerFailure
 from osaurus_arm64_assist.idle_policy import IdlePolicy
+from osaurus_arm64_assist import server
 from osaurus_arm64_assist.server import AssistServer, reply_status
 
 
@@ -343,15 +344,33 @@ class ServerContractTests(unittest.TestCase):
         connection.request("GET", "/health")
         response = connection.getresponse()
         self.assertEqual(response.status, 200)
-        response.read()
+        self.assertTrue(json.loads(response.read())["busy"])
         response, data = self.post()
         self.assertEqual(response.status, 429)
+        self.assertEqual(response.getheader("Retry-After"), "1")
         self.assertEqual(json.loads(data)["error"]["type"], "rate_limit_error")
         self.manager.release.set()
         caller.join(2)
         self.assertFalse(caller.is_alive())
         self.assertEqual(result[0][0], 200)
         self.assertEqual(len(self.manager.requests), 1)
+
+    def test_inference_queue_is_off_by_default(self):
+        with self.manager.lock:
+            self.assertFalse(server.acquire_inference(self.manager))
+
+    def test_configured_queue_waits_for_the_running_reply(self):
+        self.manager.config["queue_seconds"] = 1
+        result = []
+        with self.manager.lock:
+            waiter = threading.Thread(target=lambda: result.append(server.acquire_inference(self.manager)),
+                                      daemon=True)
+            waiter.start()
+            waiter.join(0.2)
+            self.assertEqual(result, [])
+        waiter.join(2)
+        self.assertEqual(result, [True])
+        self.manager.lock.release()
 
     def test_unknown_and_disabled_models_do_not_start_worker(self):
         for model in ("does-not-exist", "hidden"):

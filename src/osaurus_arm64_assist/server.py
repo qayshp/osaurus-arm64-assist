@@ -107,6 +107,20 @@ def unsupported_request(body):
     return False
 
 
+def acquire_inference(manager):
+    """Take the single inference slot, waiting briefly when queuing is enabled."""
+    seconds = manager.config.get("queue_seconds", 0)
+    if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds <= 0:
+        return manager.lock.acquire(blocking=False)
+    deadline = time.monotonic() + min(seconds, 60)
+    while True:
+        if manager.lock.acquire(blocking=False):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
 def sync_snapshot(manager):
     source = getattr(manager, "shared_models", None)
     return source.snapshot() if source else None
@@ -159,7 +173,7 @@ class Handler(BaseHTTPRequestHandler):
             raise PermissionError("Browser origin is not allowed")
         return origin
 
-    def headers_for(self, status, content_type, length=None):
+    def headers_for(self, status, content_type, length=None, extra=None):
         origin = self.origin()
         self.send_response(status)
         self.send_header("Content-Type", content_type)
@@ -167,6 +181,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         if length is not None:
             self.send_header("Content-Length", str(length))
+        for name, value in (extra or {}).items():
+            self.send_header(name, value)
         if self.close_connection:
             self.send_header("Connection", "close")
         if origin:
@@ -174,9 +190,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Vary", "Origin")
         self.end_headers(); self.response_started = True
 
-    def send_json(self, status, value):
+    def send_json(self, status, value, extra=None):
         data = json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
-        self.headers_for(status, "application/json; charset=utf-8", len(data))
+        self.headers_for(status, "application/json; charset=utf-8", len(data), extra)
         self.wfile.write(data)
 
     def authorized(self):
@@ -193,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
             self.sse({"error": error})
             self.wfile.write(b"data: [DONE]\n\n"); self.wfile.flush()
         else:
-            self.send_json(status, {"error": error})
+            self.send_json(status, {"error": error}, {"Retry-After": "1"} if status == 429 else None)
 
     def do_OPTIONS(self):
         try:
@@ -229,6 +245,7 @@ class Handler(BaseHTTPRequestHandler):
                     "worker_job_attached": bool(manager.job and manager.job.handle),
                     "idle_policy": manager.idle_policy.snapshot() if getattr(manager, "idle_policy", None) else None,
                     "model_sync": sync_snapshot(manager),
+                    "busy": manager.lock.locked(),
                     "memory": memory_status(), "worker": worker_status(child) if loaded else None,
                     "last_reply": self.server.last_reply})
                 return
@@ -327,7 +344,7 @@ class Handler(BaseHTTPRequestHandler):
                 if profile.get("mode") == "osaurus":
                     self.error(400, "Fixed-token benchmarks require a companion native execution profile", code="native_benchmark_required"); return
                 normalize_benchmark(request, profile.get("context", 2048))
-                acquired = manager.lock.acquire(blocking=False)
+                acquired = acquire_inference(manager)
                 if not acquired:
                     self.error(429, "One model request is already running; retry after it completes", "rate_limit_error"); return
                 if self.server.update_reserved():
@@ -360,7 +377,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif profile.get("synced") and request["max_tokens"] >= profile.get("context", 2048):
                     proxy = True
                     profile = {**profile, "_fallback_reason": "requested_output_exceeds_assist_context"}
-            acquired = manager.lock.acquire(blocking=False)
+            acquired = acquire_inference(manager)
             if not acquired:
                 self.error(429, "One model request is already running; retry after it completes", "rate_limit_error"); return
             if self.server.update_reserved():
