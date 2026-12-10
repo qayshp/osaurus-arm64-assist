@@ -83,11 +83,11 @@ class ResidencyTests(unittest.TestCase):
                     with self.subTest(changes=changes):
                         candidate = {**profile, **changes}
                         self.assertEqual(manager.native_admission(candidate, self.config), residency.POLICY)
-                        check.assert_called_with(candidate, self.config)
+                        check.assert_called_with({**candidate, "prompt_cache": False}, self.config)
                 check.reset_mock()
                 manager.config["runtime_dir"] = "different-runtime"
                 self.assertEqual(manager.native_admission(profile, self.config), residency.POLICY)
-                check.assert_called_once_with(profile, self.config)
+                check.assert_called_once_with({**profile, "prompt_cache": False}, self.config)
 
     def test_dead_unready_changed_or_inaccessible_model_rechecks_residency(self):
         with tempfile.TemporaryDirectory() as folder:
