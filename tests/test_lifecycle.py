@@ -591,5 +591,21 @@ class RuntimeIntegrityTests(unittest.TestCase):
             self.assertFalse(native.verify_runtime(path)["verified"], "same filename with changed bytes must fail")
 
 
+class PromptCacheSwitchTests(unittest.TestCase):
+    def test_switch_reaches_the_worker_profile_and_changes_the_fingerprint(self):
+        manager = manager_without_thread()
+        profile = {"id": "sample", "mode": "cpu", "path": __file__}
+        off = manager._engine_profile(profile)
+        self.assertIs(off["prompt_cache"], False)
+        off_fingerprint = manager._load_fingerprint(off)
+        self.assertEqual(manager._load_fingerprint(profile), off_fingerprint,
+                         "a bare profile must match the same worker")
+        manager.config["prompt_cache"] = True
+        on = manager._engine_profile(profile)
+        self.assertIs(on["prompt_cache"], True)
+        self.assertNotEqual(manager._load_fingerprint(on), off_fingerprint,
+                            "turning the switch on must reload the worker")
+
+
 if __name__ == "__main__":
     unittest.main()

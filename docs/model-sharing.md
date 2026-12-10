@@ -58,6 +58,31 @@ Before allocating a new assisted worker, the companion checks Osaurus's chat-mod
 
 Before starting a native worker, the companion releases any incompatible worker and checks available Windows system commit against `memory_floor_mib` (512 MiB by default). If commit is already below the floor, the API returns HTTP 503 with code `memory_pressure`. Free memory or wait for other work to finish, then retry. The floor applies to commit, which includes page-file capacity. It does not estimate whether the model will fit in physical RAM. The background guard still monitors commit after the worker starts.
 
+Prompt-prefix reuse is off by default. Set `"prompt_cache": true` in the configuration and restart the helper to keep a shared prompt prefix between requests. A change to the switch reloads the worker. [How reuse is measured](methodology.md)
+
+## Check prompt-prefix reuse on the laptop
+
+Use the same model for both requests. The `/metrics` record shows only the last request.
+
+1. Send a chat request.
+2. Send a second request that starts with the same prompt and adds more text.
+3. Read the record with the companion API key:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8082/metrics -Headers @{ Authorization = "Bearer <api_key>" }
+```
+
+Read `last_request.metrics.reused_prompt_tokens`. This value is the number of leading prompt tokens that the worker kept. One token is always decoded again, so the maximum is the request's `prompt_tokens` value minus one.
+
+A value above zero shows that reuse works. A zero means that the request kept no prefix. Check these causes:
+
+- The switch is off, or the worker did not reload after the change.
+- This is the first request after a model load.
+- The request does not start with the same tokens as the last request.
+- The runtime has no `llama_memory_seq_rm` symbol, or the trim failed.
+
+A zero does not show a fault by itself. It shows that this request started with an empty context.
+
 ## Request precedence and safe changes
 
 Explicit request sampling fields have precedence over inherited source model defaults. Zero is a value, not omission. Output-limit aliases are resolved with request provenance so an inherited `max_completion_tokens` does not override an explicitly supplied request `max_tokens`. Model-derived sampler values are parsed as bounded numbers; display text and generated `argv` are never executed.

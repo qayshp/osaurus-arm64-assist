@@ -21,7 +21,7 @@ def new_config(runtime_dir):
     return {"schema_version": 1, "runtime_dir": str(Path(runtime_dir).resolve()),
             "api_key": secrets.token_urlsafe(32), "host": "127.0.0.1", "port": 8082,
             "idle_source": "osaurus", "idle_seconds": 300, "auto_start": True,
-            "models_source": "osaurus", "memory_floor_mib": 512, "queue_seconds": 0, "models": []}
+            "models_source": "osaurus", "memory_floor_mib": 512, "queue_seconds": 0, "prompt_cache": False, "models": []}
 
 
 def integer(value, label, low, high):
@@ -55,6 +55,8 @@ def validate(config):
             raise ValueError("osaurus_url must be a loopback HTTP origin without credentials or a path") from None
     integer(config.get("memory_floor_mib", 512), "memory_floor_mib", 256, 65536)
     integer(config.get("queue_seconds", 0), "queue_seconds", 0, 60)
+    if not isinstance(config.get("prompt_cache", False), bool):
+        raise ValueError("prompt_cache must be a boolean")
     if not isinstance(config.get("api_key"), str) or len(config["api_key"]) < 24:
         raise ValueError("Configuration needs an installation-specific API key of at least 24 characters")
     if not isinstance(config.get("runtime_dir"), str) or not config["runtime_dir"]:
