@@ -58,6 +58,8 @@ Before allocating a new assisted worker, the companion checks Osaurus's chat-mod
 
 Before starting a native worker, the companion releases any incompatible worker and checks available Windows system commit against `memory_floor_mib` (512 MiB by default). If commit is already below the floor, the API returns HTTP 503 with code `memory_pressure`. Free memory or wait for other work to finish, then retry. The floor applies to commit, which includes page-file capacity. It does not estimate whether the model will fit in physical RAM. The background guard still monitors commit after the worker starts.
 
+Prompt-prefix reuse is off by default. Set `"prompt_cache": true` in the configuration and restart the helper to keep a shared prompt prefix between requests. A change to the switch reloads the worker. [How reuse is measured](methodology.md)
+
 ## Request precedence and safe changes
 
 Explicit request sampling fields have precedence over inherited source model defaults. Zero is a value, not omission. Output-limit aliases are resolved with request provenance so an inherited `max_completion_tokens` does not override an explicitly supplied request `max_tokens`. Model-derived sampler values are parsed as bounded numbers; display text and generated `argv` are never executed.

@@ -258,5 +258,16 @@ class CommandLineTests(unittest.TestCase):
                 self.assertEqual(config.load(target)["api_key"], key)
 
 
+    def test_prompt_cache_switch_defaults_to_off_and_needs_a_boolean(self):
+        value = config.new_config(self.runtime)
+        self.assertIs(config.validate(value)["prompt_cache"], False)
+        for invalid in (0, 1, "true", None):
+            with self.subTest(invalid=invalid):
+                value = config.new_config(self.runtime); value["prompt_cache"] = invalid
+                with self.assertRaises(ValueError): config.validate(value)
+        value = config.new_config(self.runtime); value["prompt_cache"] = True
+        self.assertIs(config.validate(value)["prompt_cache"], True)
+
+
 if __name__ == "__main__":
     unittest.main()

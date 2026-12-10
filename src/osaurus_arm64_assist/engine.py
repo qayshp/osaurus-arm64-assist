@@ -29,10 +29,21 @@ class StopBuffer:
         return result
 
 
+def common_prefix_length(previous, current):
+    """Return how many leading token ids two prompts share."""
+    count = 0
+    for old, new in zip(previous or (), current or ()):
+        if old != new:
+            break
+        count += 1
+    return count
+
+
 class Engine:
     def __init__(self, runtime_dir, profile):
         self.profile = dict(profile)
         self.api = self.primary = self.secondary = None
+        self.cached_tokens = None
         started = time.perf_counter()
         self.load_stages = {}
         try:
@@ -71,6 +82,47 @@ class Engine:
         except BaseException:
             self.close()
             raise
+
+    def _trim_prefix(self, reuse):
+        """Drop KV positions after a shared prefix; report whether it worked."""
+        resolver = getattr(self.api, "memory_seq_rm", None)
+        if not callable(resolver):
+            return False
+        try:
+            remove = resolver()
+        except (AttributeError, OSError, TypeError, ValueError):
+            return False
+        if not callable(remove):
+            return False
+        try:
+            for item in (self.primary, self.secondary):
+                if item and not remove(self.api.llama_get_memory(item.context), 0, reuse, -1):
+                    return False
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            return False
+        return True
+
+    def _prepare_contexts(self, ids):
+        """Keep a prompt prefix when the runtime can trim it, else clear as before.
+
+        One token is always decoded again so the sampler has fresh logits.
+        """
+        profile = getattr(self, "profile", None)
+        enabled = isinstance(profile, dict) and profile.get("prompt_cache") is True
+        previous = getattr(self, "cached_tokens", None) if enabled else None
+        self.cached_tokens = None
+        reuse = min(common_prefix_length(previous, ids), len(ids)-1) if previous else 0
+        started = time.perf_counter()
+        if reuse > 0 and self._trim_prefix(reuse):
+            for item in (self.primary, self.secondary):
+                if item:
+                    self.api.llama_perf_context_reset(item.context)
+            return reuse, time.perf_counter()-started
+        for item in (self.primary, self.secondary):
+            if item:
+                self.api.llama_memory_clear(self.api.llama_get_memory(item.context), True)
+                self.api.llama_perf_context_reset(item.context)
+        return 0, time.perf_counter()-started
 
     def sampler(self, request, ids):
         api, vocab = self.api, self.primary.vocab
@@ -128,12 +180,7 @@ class Engine:
             format_seconds = tokenize_seconds = 0.0
         if not ids or len(ids) + request["max_tokens"] > self.context_limit:
             raise ValueError(f"Prompt ({len(ids)} tokens) plus requested output ({request['max_tokens']}) exceeds the configured {self.context_limit}-token context")
-        before = time.perf_counter()
-        for item in (self.primary, self.secondary):
-            if item:
-                api.llama_memory_clear(api.llama_get_memory(item.context), True)
-                api.llama_perf_context_reset(item.context)
-        reset_seconds = time.perf_counter() - before
+        reuse, reset_seconds = self._prepare_contexts(ids)
         sampler = self.sampler(request, ids)
         decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         stop_buffer = StopBuffer(request["stop"])
@@ -144,8 +191,9 @@ class Engine:
         try:
             before = time.perf_counter()
             batch = self.profile.get("batch", 512)
-            for offset in range(0, len(ids), batch):
-                api.decode(active, ids[offset:offset+batch])
+            fresh = ids[reuse:]
+            for offset in range(0, len(fresh), batch):
+                api.decode(active, fresh[offset:offset+batch])
             prompt_seconds = time.perf_counter() - before
             finish = "length"
             for index in range(request["max_tokens"]):
@@ -190,21 +238,28 @@ class Engine:
                         first = time.perf_counter() - started
                     text_parts.append(final)
                     yield {"type": "token", "text": final}
+            self.cached_tokens = list(ids)
             perf = api.llama_perf_context(active)
             yield {"type": "done", "text": "".join(text_parts), "finish_reason": finish,
                    "generated_ids": generated_ids,
                    "usage": {"prompt_tokens": len(ids), "completion_tokens": sampled, "total_tokens": len(ids)+sampled},
                    "metrics": {"request_seconds": time.perf_counter()-started, "format_seconds": format_seconds,
                         "tokenize_seconds": tokenize_seconds, "context_reset_seconds": reset_seconds,
+                        "reused_prompt_tokens": reuse,
                         "prompt_seconds": prompt_seconds, "first_text_seconds": first, "first_token_seconds": first_token,
                         "sampling_and_text_seconds": sampling_seconds, "continuation_decode_seconds": decoding_seconds,
                         "state_transfer_seconds": transfer_seconds, "state_bytes": state_bytes,
                         "native_decode_tokens_per_second": perf.n_eval/(perf.t_eval_ms/1000) if perf.t_eval_ms else None,
                         "token_count_convention": "all sampled output tokens including EOG; fixed-token benchmark" if ignore_eos else "sampled non-EOG output tokens; no billing"}}
+        except BaseException:
+            # A partial or failed request leaves the KV state unknown.
+            self.cached_tokens = None
+            raise
         finally:
             api.llama_sampler_free(sampler)
 
     def close(self):
+        self.cached_tokens = None
         for item in (self.secondary, self.primary):
             if item:
                 item.close()

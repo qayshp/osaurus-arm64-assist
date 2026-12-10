@@ -173,6 +173,14 @@ class Api:
             raise ValueError("Unable to tokenize the formatted prompt")
         return list(array[:actual])
 
+    def memory_seq_rm(self):
+        """Return a sequence KV trimmer, or None when this runtime lacks the symbol."""
+        function = getattr(self.llama, "llama_memory_seq_rm", None)
+        if function is None:
+            return None
+        function.restype, function.argtypes = B, [P, I, I, I]
+        return function
+
     def decode(self, context, ids):
         array = (I * len(ids))(*ids)
         code = self.llama_decode(context, self.llama_batch_get_one(array, len(ids)))

@@ -74,6 +74,7 @@ flowchart LR
 - **Initial control response**: first arithmetic answer after construction. The new Raptor control has 32 input tokens and two visible output tokens; Q4's control has 28 input tokens. A tiny MoE prompt does not touch every possible expert weight.
 - **Preparation**: chat rendering and tokenization. New Raptor recordings time these separately. They were not separately timed in all earlier tests.
 - **Prompt stage**: input evaluation until logits are ready. Raptor records both synchronized wall time and native compute counters.
+- **Prompt reuse**: off by default. When `prompt_cache` is on and the runtime can remove the KV tail, the next request keeps its shared leading tokens. The `reused_prompt_tokens` metric reports them. One token is always decoded again. With the switch off, or without that runtime symbol, the context is cleared as before.
 - **First text**: the first nonempty text fragment becomes available in the native pipeline. It is already inside response total, not a stage to add again. It is not a measurement of pixels appearing in the Osaurus window.
 - **Continuation generation**: subsequent single-token decode steps, sampling and token-to-text conversion. New Raptor recordings synchronize decode steps to expose their wall time.
 - **State transfer**: the hybrid's saved working state is copied once from the NPU context into the CPU context. Saved/restored byte counts are checked. The transfer is included in hybrid total.
