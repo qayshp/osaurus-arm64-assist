@@ -57,7 +57,7 @@ class RequestNormalizationTests(unittest.TestCase):
     def test_unsupported_multimodal_and_schema_output_are_explicit(self):
         for change in [
             {"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "x"}}]}]},
-            {"response_format": {"type": "json_schema", "json_schema": {}}},
+            {"response_format": {"type": "json_schema"}},
             {"enable_thinking": True}, {"n": 2}, {"logprobs": True},
         ]:
             with self.subTest(change=change), self.assertRaises(ValueError):
@@ -160,6 +160,61 @@ class EmbeddedTemplateTests(unittest.TestCase):
         template = ChatTemplate("{{ ().__class__.__mro__ }}", "", "")
         with self.assertRaises(SecurityError):
             template.render(request())
+
+
+class JsonSchemaOutputTests(unittest.TestCase):
+    schema = {"type": "object", "properties": {
+        "city": {"type": "string"},
+        "days": {"type": "integer"},
+        "unit": {"type": "string", "enum": ["celsius", "fahrenheit"]},
+        "readings": {"type": "array", "items": {"type": "object", "properties": {
+            "hour": {"type": "integer"}, "value": {"type": "number"}},
+            "required": ["hour", "value"], "additionalProperties": False}},
+        "note": {"type": "string"}},
+        "required": ["city", "days"], "additionalProperties": False}
+
+    def structured(self, schema=None, **changes):
+        definition = {"name": "forecast", "strict": True, "schema": schema or self.schema}
+        return request(response_format={"type": "json_schema", "json_schema": definition}, **changes)
+
+    def test_nested_schema_is_normalized_and_constrained(self):
+        value = self.structured()
+        self.assertEqual(value["response_format"]["json_schema"]["name"], "forecast")
+        self.assertIs(value["response_format"]["json_schema"]["strict"], True)
+        grammar = grammar_for(value, "spark2_5")
+        for name in ["city", "days", "unit", "readings", "hour", "note", "celsius", "fahrenheit"]:
+            self.assertIn(json.dumps(name, ensure_ascii=False), grammar)
+        self.assertTrue(grammar.startswith("root ::= ws object0\n"))
+        self.assertIn("string ::= ", grammar)
+        self.assertIn('array3 ::= "[" ws ( object2 ("," ws object2)* )? "]" ws', grammar)
+
+    def test_schema_output_rejects_unsupported_keywords_and_shapes(self):
+        cases = [
+            ({"$ref": "#/$defs/x"}, "$ref"),
+            ({"type": "object", "oneOf": [{"type": "object"}]}, "oneOf"),
+            ({"type": "object", "properties": {"a": {"type": "string", "format": "date"}}}, "format"),
+            ({"type": "object", "properties": {"a": {"type": "string"}}, "additionalProperties": True}, "additionalProperties"),
+            ({"type": "array", "items": {"type": "string"}}, "root"),
+            ({"type": "object", "properties": {"a": {"type": "string", "enum": [1]}}}, "enum"),
+            ({"type": "object", "required": ["missing"]}, "required"),
+        ]
+        for schema, keyword in cases:
+            with self.subTest(keyword=keyword), self.assertRaises(ValueError) as caught:
+                self.structured(schema=schema)
+            self.assertIn(keyword, str(caught.exception))
+
+    def test_structured_output_stays_exclusive_with_tools_and_stops(self):
+        with self.assertRaises(ValueError):
+            self.structured(tools=[tool()])
+        with self.assertRaises(ValueError):
+            self.structured(stop="end")
+        with self.assertRaises(ValueError):
+            request(response_format={"type": "json_schema", "json_schema": {"name": "forecast",
+                "strict": False, "schema": {"type": "object", "properties": {}}}})
+
+    def test_rendered_prompt_asks_for_one_json_object(self):
+        rendered = embedded_template("spark").render(self.structured())
+        self.assertIn("Return one JSON object, without Markdown.", rendered)
 
 
 class ForcedGrammarTests(unittest.TestCase):
