@@ -2,7 +2,7 @@
 
 Download the `*-win-arm64.exe` installer and the matching `.exe.sha256` file from the same [GitHub release](https://github.com/qayshp/osaurus-arm64-assist/releases). Check the [prerequisites](../README.md#prerequisites) first. Setup installs the helper for your Windows account and can start Osaurus to register **NPU Hybrid**.
 
-The community installer is unsigned. To verify the download, open PowerShell in the downloads folder, enter the name or path of the actual installer, and compare the **Hash** with the value in the downloaded `.sha256` file.
+The community installer is unsigned. Windows SmartScreen may show **Windows protected your PC** when you run it. Choose **More info**, then **Run anyway**. To verify the download, open PowerShell in the downloads folder, enter the name or path of the actual installer, and compare the **Hash** with the value in the downloaded `.sha256` file.
 
 ```powershell
 $InstallerPath = Read-Host 'Path to the downloaded installer'
@@ -20,6 +20,8 @@ Choose **Install update** to download and verify the executable and checksum. Wi
 On this channel, **No newer release found** means the helper found no newer published installer with both required assets. A successful push to `main` makes its installer available through the preview channel below. If the tray reports a failed check or download, try again when GitHub is reachable.
 
 ## Preview updates from main
+
+Preview builds are unsigned like the other builds, and they are not published releases.
 
 Preview is an opt-in channel for following successful `main` builds on a test laptop. It uses the Windows ARM64 artifact from [Source and evidence checks](https://github.com/qayshp/osaurus-arm64-assist/actions/workflows/checks.yml). Public installers continue to come from [GitHub Releases](https://github.com/qayshp/osaurus-arm64-assist/releases).
 
@@ -54,5 +56,37 @@ Maintainers can build the same package locally with the [.NET SDK pinned for pac
 ```powershell
 .\packaging\Build-Installer.ps1 -OutputDirectory (Join-Path $PWD 'dist/release')
 ```
+
+This command makes an unsigned installer, as before.
+
+### Sign a build
+
+Signing is optional. Add one signing option to sign the built executable and the installer. The script uses `signtool.exe` from PATH, or from the Windows SDK under `C:\Program Files (x86)\Windows Kits\10\bin`. It stops when `signtool.exe` or the certificate is missing, or when a signature is not valid after signing.
+
+Pass the thumbprint of a certificate that is installed with its private key:
+
+```powershell
+.\packaging\Build-Installer.ps1 -CertificateThumbprint '0123456789ABCDEF0123456789ABCDEF01234567'
+```
+
+Or pass a PFX file. Put its password in the `OSAURUS_ASSIST_PFX_PASSWORD` environment variable first. The script imports the file into `Cert:\CurrentUser\My` for the build and removes it after.
+
+```powershell
+$env:OSAURUS_ASSIST_PFX_PASSWORD = Read-Host 'PFX password'
+.\packaging\Build-Installer.ps1 -PfxPath 'C:\keys\assist.pfx'
+Remove-Item Env:OSAURUS_ASSIST_PFX_PASSWORD
+```
+
+Do not pass either signing option together, and do not put the PFX password in the script or on the command line. Signing uses SHA-256 and the DigiCert timestamp service, so the build needs network access.
+
+Check a signature by hand:
+
+```powershell
+Get-AuthenticodeSignature -LiteralPath '.\dist\OsaurusArm64Assist-0.1.7-win-arm64.exe' | Format-List Status, SignerCertificate
+```
+
+`Status` must be `Valid`, and the signer must be the expected certificate. A matching SHA-256 hash does not prove who built the file. Only a valid signature does.
+
+An unsigned build shows the SmartScreen warning above. A signature from a trusted certificate removes the warning after Windows builds reputation for the certificate. A new certificate can still show a warning at first. The current GitHub Actions workflow makes unsigned builds.
 
 The runner's payload check covers the executable and bundled setup files. Physical Hexagon inference needs a separate test on Snapdragon hardware. See the [benchmark record](benchmarks.md) for hardware results.
