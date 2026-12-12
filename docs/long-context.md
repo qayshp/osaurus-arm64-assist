@@ -35,7 +35,9 @@ Physical RAM remains tight: the near-boundary 16K run briefly sampled only about
 
 ## Boundaries
 
-Every request currently clears KV and reprocesses the supplied history. Keeping weights resident avoids reloading them; it does not reuse the previous turn's prompt cache. More context permits longer conversations but still incurs repeated prefill and transfer work. Input, template, tool definitions and output must all fit the configured context.
+By default, every request clears the KV cache and reprocesses the supplied history. Keeping weights resident avoids reloading them; it does not reuse the previous turn's prompt cache. Set `"prompt_cache": true` in the configuration and restart the helper to keep the shared leading tokens between requests. The switch is off by default. When it is on and the runtime can remove the cache after the shared prefix, the next request reuses that prefix and decodes one token again. With the switch off, or without that runtime support, the context is cleared as before. More context permits longer conversations, but new tokens still incur prefill and transfer work. Input, template, tool definitions and output must all fit the configured context.
+
+To check reuse, read `last_request.metrics.reused_prompt_tokens` after two related requests. [Check prompt-prefix reuse on the laptop](model-sharing.md#check-prompt-prefix-reuse-on-the-laptop).
 
 The quality client uses JSON output, which the server validates before emitting text chunks. Its client first-text time therefore measures validated-object delivery. Engine first-token, prefill, transfer and continuation timings remain separately available. These checks do not measure energy, battery life, physical NPU utilization counters or long-duration stability.
 
