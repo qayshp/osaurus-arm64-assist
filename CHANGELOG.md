@@ -1,0 +1,20 @@
+# Changelog
+
+Release notes for Osaurus ARM64 Assist. The package version is in `pyproject.toml`.
+
+## 0.1.8
+
+### What changed
+
+- The tray menu shows the loaded model, its memory and free RAM. It warns when free memory is low, shows when a reply is running, and reports the result of **Unload model**. **Unload model** releases the model without quitting the helper.
+- `GET /health` reports `busy` while a reply runs. A second chat request gets HTTP 429 with `Retry-After: 1` by default. Set `queue_seconds` (0 to 60) to let it wait for the slot.
+- Prompt-prefix reuse is available behind the `prompt_cache` switch. The switch is off by default. When it is on and the runtime supports it, the next request keeps the shared prefix and reports `reused_prompt_tokens`. [Check reuse on the laptop](docs/model-sharing.md#check-prompt-prefix-reuse-on-the-laptop).
+- `doctor` prints a table of compatibility checks and a **Fix first** line. The checks cover Windows and Python architecture, memory, runtime hashes, model files, the helper endpoint and the DSP catalog. It exits 1 only on a hard failure. [Hardware checklist](docs/hardware-checklist.md).
+- `response_format: json_schema` accepts an object root with typed properties, `required`, `enum`, `additionalProperties: false` and arrays. The helper rejects `$ref`, `oneOf`, `anyOf`, `allOf`, `patternProperties` and unknown keywords with a message that names the keyword. A generated rule set limits the reply to this subset, and the worker validates the result.
+- The installer build accepts a certificate thumbprint or a PFX file and signs the executable and the installer. Signing is optional. [Sign a build](docs/releases.md#sign-a-build).
+
+### Install or update
+
+Download the Windows ARM64 installer and the matching `.exe.sha256` file from the release. The community installer is unsigned. [Verify the checksum and check prerequisites](docs/releases.md).
+
+If the helper is already installed, right-click **NPU Hybrid** in the notification area and choose **Check for updates**, then **Install update**.
