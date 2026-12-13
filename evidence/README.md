@@ -1,10 +1,15 @@
 # Benchmark and companion acceptance evidence
 
+These sanitized records cover one Windows ARM64 Surface Laptop 7. The original benchmarks and early companion checks ran on November 14–15, 2026. The later compatibility checks below used different versions and workloads. Keep each phase separate when interpreting the results.
+
+- On November 18, companion 0.1.4 passed seven Raptor checks directly and the same seven through [Osaurus for Windows 1.0.4.0](osaurus-1.0.4-revalidation.json) at Auto 8K. The same record includes separate InferSSD build 266 checks, including a failed Ornith Q4 load.
+- On November 19, [InferSSD 0.1.5 build 294](inferssd-0.1.5-windows-arm64.json) answered two Ornith Q4 prompts using CPU and SSD reads after a memory-reserve stop on the first attempt. The small-model Vulkan control still produced garbled text. [Version details and limits](../docs/osaurus-1.0.4-compatibility.md)
+
 Version 0.1.4 adds [4K](raptor-context-4k.json), [8K with repack/CPU control](raptor-context-8k-repack.json), [8K without repack](raptor-context-8k.json), [16K](raptor-context-16k.json), and [near-boundary 16K capacity](raptor-context-16k-boundary.json) receipts. [Context provenance](raptor-context-provenance.json) and [interpretation](../docs/long-context.md) retain the memory-floor failure, load settings, stage timings and short-output scope. [Provider migration](provider-label-live.json) records preservation of the existing provider identity when renaming it NPU Hybrid. These are separate from the old 2K comparison tables.
 
 The 0.1.3 [model-sharing provenance](companion-model-sharing-provenance.json), [live inference](companion-model-sharing-live.json), [follow-up checks](companion-model-sharing-followup.json), and [source-settings checks](companion-model-sharing-settings.json) form a separate functional verification phase. They preserve two failed short-budget Qwen answer checks as well as successful NPU handoff, streaming, automatic discovery and settings propagation. They are not new CPU/GPU/NPU speed comparisons. See [the interpretation](../docs/companion-acceptance.md#automatic-model-and-settings-acceptance).
 
-These files are sanitized projections of experiments conducted on November 14–15, 2026 on one Windows ARM64 Surface Laptop 7. They support the project's rationale, including slower cases and unsuccessful loads. They are not evidence that the current companion build passed a clean-machine install or that another device/model is supported.
+The original benchmarks include slower cases and unsuccessful loads. They do not establish that the current companion build passed a clean-machine install or that another device or model is supported.
 
 The `companion-*` files are a separate set of installed-companion acceptance observations on the same machine. Read [their exact scope and retained failures](../docs/companion-acceptance.md). They must not be mixed into the historical benchmark medians or counted as clean-machine DSP provisioning proof.
 
@@ -35,10 +40,13 @@ The original raw results remain private/local. This public projection preserves 
 | `companion-server-crash.json` | Single owned server-crash/worker-exit observation |
 | `companion-clean-removal.json`, `companion-clean-reinstall.json` | Actual owned-installation/provider lifecycle, seven restored profiles, key rotation and preservation of unrelated providers/agents/configuration |
 | `companion-preserved-models.json` | Fresh complete SHA-256 checks of original Q4 Ornith and Q6_K Raptor after the lifecycle exercise |
-| `companion-fixed-raptor-cpu.json`, `companion-fixed-raptor-npu.json`, `companion-fixed-raptor-gpu.json`, `companion-fixed-raptor-hybrid.json` | Current packaged 512-input/128-generated comparison: one complete warm-up and three measured runs per mode, including exact input/generated IDs and per-run stages |
+| `companion-fixed-raptor-cpu.json`, `companion-fixed-raptor-npu.json`, `companion-fixed-raptor-gpu.json`, `companion-fixed-raptor-hybrid.json` | Packaged 0.1.0 comparison with 512 input and 128 generated tokens, one complete warm-up and three measured runs per mode, including exact input/generated IDs and per-run stages |
 | `companion-fixed-raptor-validation.json` | Independent identical-input/exact-count/actual-mode/median checks, expected GGUF hash, implementation revision, summary ranges and comparability limits |
 | `companion-final-state.json` | Final healthy/connected loopback state after explicit model unload: seven profiles, no native workers, unchanged unrelated configuration and no startup task |
 | `automatic-lifecycle-live.json` | Separate 0.1.2 live lifecycle, registered-shortcut activation, seven-profile discovery, memory, Disable/Enable and preservation observations |
+| [`raptor-context-installed.json`](raptor-context-installed.json) | Installed 0.1.4 automatic 8K profile, direct and routed history checks, handoff and unload |
+| [`osaurus-1.0.4-revalidation.json`](osaurus-1.0.4-revalidation.json) | November 18 compatibility and route checks, plus separate installed InferSSD controls |
+| [`inferssd-0.1.5-windows-arm64.json`](inferssd-0.1.5-windows-arm64.json) | November 19 isolated x64 InferSSD follow-up on Windows ARM64 |
 | `manifest.json` | SHA-256 and size of the curated data files at publication |
 
 All favorable and unfavorable modes were retained in the summaries. Failed/memory-guarded/timed-out probes do not supply valid inference throughput. An interrupted child with no exception string can still be an incomplete timeout; inspect its completion and parent-monitor fields.
