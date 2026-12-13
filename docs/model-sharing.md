@@ -1,6 +1,6 @@
 # Models and settings follow Osaurus
 
-**0.1.3-alpha.1** adds automatic local-model inventory and settings following. This document describes its implementation contract. [New installation and hardware receipts](companion-acceptance.md#automatic-model-and-settings-acceptance) are tracked separately from the earlier 0.1.0 observations; those older successes do not certify every synchronization path or model.
+Automatic inventory and settings following began in **0.1.3-alpha.1**. This page describes [current source](status.md), including subsequent changes. See the [original model-sharing receipts](companion-acceptance.md#automatic-model-and-settings-acceptance) for the scope of the installed tests.
 
 ## Everyday use
 
@@ -54,22 +54,32 @@ To request 16K Raptor hybrid, set the Raptor local-model context to **16384 in O
 
 Diagnostics distinguish **applied**, **adapted** and **unsupported** setting names. This is not a promise that the two engines have identical internals. For example, the native path clears context at every new request by default. A source `cachePrompt:true` default does not enable the companion's `prompt_cache` switch, so it alone does not establish cross-request KV reuse. Default/Auto caching and scheduler policy remain backend adaptations; an explicitly supplied unsupported cache preference delegates to Osaurus. Unsupported advanced changes can route back to Osaurus even when the architecture normally qualifies for assistance.
 
-Before allocating a new assisted worker, the companion checks Osaurus's chat-model residency. If Osaurus already has a loaded, loading, busy or pinned model, the request delegates to that engine with `fallback_reason: osaurus_residency_policy`. Osaurus can then apply its own eviction and residency settings. Missing or changed residency APIs report `osaurus_residency_unavailable` and also delegate. An existing worker skips this check only when it can be reused with the requested model and load settings. A switch that needs a new worker checks Osaurus again. Another independent Osaurus request can still load a model after this read.
+Before allocating a worker for a synchronized profile with source settings, the companion checks the known chat models on the same Osaurus endpoint. A model that is loaded, changing state, busy, pinned or still holding memory triggers delegation with `fallback_reason: osaurus_residency_policy`. Osaurus applies its own eviction policy. Missing or changed residency APIs report `osaurus_residency_unavailable` and also delegate. Reusing a compatible helper worker skips this check. [Fixed profiles](#fixed-profiles-for-experiments) bypass it. This is a read-only check and another Osaurus request can still load a model afterward.
 
 Before starting a native worker, the companion releases any incompatible worker and checks available Windows system commit against `memory_floor_mib` (512 MiB by default). If commit is already below the floor, the API returns HTTP 503 with code `memory_pressure`. Free memory or wait for other work to finish, then retry. The floor applies to commit, which includes page-file capacity. It does not estimate whether the model will fit in physical RAM. The background guard still monitors commit after the worker starts.
 
-Prompt-prefix reuse is off by default. Set `"prompt_cache": true` in the configuration and restart the helper to keep a shared prompt prefix between requests. A change to the switch reloads the worker. [How reuse is measured](methodology.md)
+Prompt-prefix reuse is experimental on builds after the public 0.1.7 installer. It defaults off. On a test installation, set `"prompt_cache": true` in the helper configuration and restart the helper to allow reuse. Restore the previous setting after testing. Verify it again after a configuration import. The [CLI import list](../src/osaurus_arm64_assist/cli.py) currently omits this switch. [How reuse is measured](methodology.md)
 
 ## Check prompt-prefix reuse on the laptop
 
-Use the same model for both requests. The `/metrics` record shows only the last request.
+Use a quiet test session. Send two synthetic requests to the same native worker, extending a shared prefix on the second. Check the answer and record the metrics immediately after **each** request. Other activity can replace the latest record. A delegated request cannot establish helper cache reuse.
 
-1. Send a chat request.
-2. Send a second request that starts with the same prompt and adds more text.
-3. Read the record with the companion API key:
+For the default installation, run this PowerShell block to read the helper's latest record without putting a key in command history. Adjust the root for a custom install. The same block with `/sync` in place of `/metrics` lists the enabled profiles. Keep the output private until reviewed.
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8082/metrics -Headers @{ Authorization = "Bearer <api_key>" }
+$AssistRoot = Join-Path $env:LOCALAPPDATA 'OsaurusArm64Assist'
+& {
+    $config = Get-Content -Raw -LiteralPath (Join-Path $AssistRoot 'config.json') | ConvertFrom-Json
+    $client = New-Object System.Net.WebClient
+    try {
+        $client.Proxy = $null
+        $client.Headers['Authorization'] = "Bearer $($config.api_key)"
+        $client.DownloadString("http://127.0.0.1:$([int]$config.port)/metrics") |
+            ConvertFrom-Json | ConvertTo-Json -Depth 10
+    } finally {
+        $client.Dispose()
+    }
+}
 ```
 
 Read `last_request.metrics.reused_prompt_tokens`. This value is the number of leading prompt tokens that the worker kept. One token is always decoded again, so the maximum is the request's `prompt_tokens` value minus one.
@@ -99,7 +109,7 @@ The source interfaces are internal Windows Osaurus APIs observed on version 1.0.
 
 ## Fixed profiles for experiments
 
-Ordinary use needs no model registration. For a controlled benchmark, add a deliberate fixed alias:
+Ordinary use needs no model registration. For a controlled benchmark, define the installed paths in the [README](../README.md#use-update-or-remove-the-helper) and add a deliberate fixed alias. Release any other resident model first. Fixed settings bypass [the source residency check](../src/osaurus_arm64_assist/residency.py).
 
 ```powershell
 & $AssistPython -m osaurus_arm64_assist models add --config $AssistConfig --id raptor/hybrid-fixed --mode hybrid --osaurus-model Raptor-0.7-4B-Q6_K --settings-source fixed --context 2048 --threads 6 --batch-threads 10 --batch 512 --microbatch 512 --repack
@@ -107,4 +117,4 @@ Ordinary use needs no model registration. For a controlled benchmark, add a deli
 
 That alias retains its explicit companion settings instead of inheriting source edits. Default aliases use `settings_source: osaurus`. To disable automatic inventory/settings following for the entire companion, the advanced local configuration option is `"models_source": "fixed"`; only manually registered profiles are used. This is independent of [idle preference following](idle-policy.md) and [automatic app lifecycle](automatic-lifecycle.md). Both choices are retained in tokenless configuration backups.
 
-When comparing CPU/GPU/NPU, use fixed aliases with matching context, batch, threads and weights, and retain all tested modes, startup, memory costs and failures. The original controlled benchmarks used batch/microbatch 512; the automatic source default batch 2048 is a different configuration. Do not reuse old timing tables as proof of the new shared settings' performance.
+When comparing CPU/GPU/NPU, use fixed aliases with matching context, batch, microbatch, threads and weights, and retain all tested modes, startup, memory costs and failures. The Raptor handoff and native Ornith Q4 comparisons used batch/microbatch 512/512. The [Ornith Q2 SDK comparison](benchmarks.md#lower-precision-ornith-q2-it-did-not-solve-full-npu-loading) used 512/128. Neither measures performance with the automatic source defaults of 2048/512.

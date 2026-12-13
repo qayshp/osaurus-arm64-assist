@@ -61,21 +61,21 @@ The NPU-assisted path starts about 10.45 s sooner but finishes the controlled lo
 
 The extraction median improved by about 26%; all six answers were correct. The summary's smaller difference accompanies different output lengths and is not a clean equal-work speed result. Runtime-ready construction was 3.01 s on CPU and 6.22 s for the hybrid, excluding deferred file reads in the first request. The original model SHA-256 remained unchanged; no Q2 compression was introduced. Different numerical kernels can still change wording.
 
-Evidence: [summary, ranges and placement](../evidence/ornith-q4-assist.json), [CPU requests](../evidence/ornith-q4-cpu-requests.json), [hybrid requests](../evidence/ornith-q4-npu-requests.json).
+See [summary, ranges and placement](../evidence/ornith-q4-assist.json), [CPU requests](../evidence/ornith-q4-cpu-requests.json) and [CPU experts + NPU requests](../evidence/ornith-q4-npu-requests.json).
 
 ## Lower-precision Ornith Q2: it did not solve full NPU loading
 
 A community Q2_K quantization of the same 35B model was downloaded and checksum-verified. Its 13,085,779,616-byte file is about 39.7% smaller than the original Q4. Quantization preserves parameter count while approximating the weights more coarsely; it can affect quality. It was not a substitute 9B model.
 
-The following fixed 512/128 test used the matching GenieX SDK with batch 512, microbatch 128 and context 2048. Both accelerator rows retain CPU expert work.
+The following fixed 512/128 test used the matching GenieX SDK with batch 512, microbatch 128 and context 2048. Only the NPU run explicitly kept expert operations on CPU. The Adreno run reported `GPUOpenCL` with `cpu_experts: false`. The receipt does not identify where each GPU-path operation ran.
 
 | Mode | First text | Decode tokens/s | Total response |
 |---|---:|---:|---:|
 | CPU | 5.87 s | **23.78** | **11.11 s** |
-| Adreno-assisted, CPU experts | 18.59 s | 11.13 | 30.24 s |
+| Adreno OpenCL | 18.59 s | 11.13 | 30.24 s |
 | NPU-assisted, CPU experts | **4.40 s** | 13.61 | 13.91 s |
 
-| Real task | CPU | Adreno-assisted | NPU-assisted |
+| Real task | CPU | Adreno OpenCL | NPU + CPU experts |
 |---|---:|---:|---:|
 | Meeting reply | **5.41 s** | 13.31 s | 6.32 s |
 | Fact extraction | 17.11 s | 44.37 s | **12.99 s** |
@@ -83,9 +83,9 @@ The following fixed 512/128 test used the matching GenieX SDK with batch 512, mi
 
 The extraction median improved about 24%, but CPU and NPU ranges overlapped. All nine extraction answers were correct. This does not establish broad Q2 quality equivalence to Q4. The CPU wrapper's loading/repacking behavior also differs from the later Q4 C-API test, so a Q4/Q2 timing ratio would not isolate quantization.
 
-Full NPU offload failed before an answer: `fastrpc_mmap`, error `0x00000200`, initially mapping 993,017,856 bytes. Disabling host buffers and reducing batches did not fix it. Smaller mapping limits changed the failed mapping to 479,584,256 bytes but still failed. A six-virtual-session attempt enumerated the sessions but did not complete before its 240 s deadline; termination/cleanup made the parent observation about 252.94 s. Its unfinished report and timeout classify it as failure, even though its interrupted child had no exception string. **There is no valid full-NPU generation rate for these failed attempts.** The log suggests possible I/O virtual address-space exhaustion; it does not prove a universal physical NPU size limit.
+Full NPU offload failed before an answer. The original local logs recorded `fastrpc_mmap` error `0x00000200` while mapping 993,017,856 bytes. Disabling host buffers and reducing batches did not fix it. Smaller mapping limits changed the failed mapping to 479,584,256 bytes but still failed. The logs suggested possible I/O virtual address-space exhaustion. They did not establish a universal physical NPU size limit.
 
-Evidence: [all successful modes, failures and timeout](../evidence/ornith-q2-comparison.json).
+The public [Q2 results](../evidence/ornith-q2-comparison.json) retain the SDK load errors (`-100201`), settings and parent monitor results. A six-virtual-session attempt enumerated the sessions but ran past its 240 s deadline. With cleanup, the parent measured about 252.94 s. The child reported no exception, but `finished: false` and the parent timeout show that it never completed. **None of these failed full-NPU attempts yielded a valid generation rate.**
 
 ## Earlier GPU and small-model results remain part of the record
 

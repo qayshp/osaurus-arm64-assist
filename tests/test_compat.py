@@ -1,5 +1,7 @@
 """Compatibility probe checks; injected facts, no Windows PC and no model."""
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from osaurus_arm64_assist import compat
 
@@ -121,20 +123,30 @@ class EndpointAndDriverTests(unittest.TestCase):
 
 
 class CollectionTests(unittest.TestCase):
+    def collect_on_arm64(self, config, runtime, *, reachable, python_tag="win-arm64"):
+        memory = {"total_physical_bytes": 16 * compat.GIB, "available_physical_bytes": 8 * compat.GIB}
+        with patch.object(compat, "os", SimpleNamespace(name="nt")), \
+                patch.object(compat.platform, "machine", return_value="ARM64"), \
+                patch.object(compat.sysconfig, "get_platform", return_value=python_tag):
+            return compat.collect(config, runtime, reachable=reachable, memory=memory)
+
     def test_collect_builds_one_row_per_check_with_injected_facts(self):
         config = {"port": 8082, "runtime_dir": "/nowhere", "models": [{"id": "self", "path": __file__}]}
-        checks = compat.collect(config, {"files": [], "verified": True}, reachable=True,
-                                memory={"total_physical_bytes": 16*compat.GIB,
-                                        "available_physical_bytes": 8*compat.GIB})
+        checks = self.collect_on_arm64(config, {"files": [], "verified": True}, reachable=True)
         self.assertEqual([value["name"] for value in checks],
             ["Windows on ARM64", "Memory", "Runtime files", "Model files", "Helper server", "NPU driver"])
         self.assertEqual(len(compat.table(checks).splitlines()), len(checks))
 
-    def test_collect_reports_the_failures_on_this_platform(self):
-        checks = compat.collect({"port": 8082, "runtime_dir": "/nowhere", "models": []}, None,
-                                reachable=False, memory=None)
+    def test_collect_allows_warnings_on_native_arm64(self):
+        checks = self.collect_on_arm64({"port": 8082, "models": []}, None, reachable=False)
+        self.assertFalse(compat.failed(checks))
+        self.assertIn("warn", [row["status"] for row in checks])
+
+    def test_collect_prioritizes_emulated_python_failure_over_warnings(self):
+        checks = self.collect_on_arm64({"port": 8082, "models": []}, None,
+                                       reachable=False, python_tag="win-amd64")
         self.assertTrue(compat.failed(checks))
-        self.assertIn("Fix first", compat.first_action(checks))
+        self.assertTrue(compat.first_action(checks).startswith("Fix first: ARM64 Python"))
 
     def test_probe_endpoint_does_not_raise_on_a_closed_port(self):
         self.assertIs(compat.probe_endpoint(1, timeout=.2), False)

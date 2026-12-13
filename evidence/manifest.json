@@ -3,8 +3,8 @@
   "files": [
     {
       "name": "README.md",
-      "sha256": "8fda0d0a0deaa7c5e7b5c56e00a3dd58a0f3e82c78de1c3a6f965521d037f6b0",
-      "bytes": 7805
+      "sha256": "b59691c1ab3e61b7b1d9c48bc61bfcddda4cd7c81424c5ac4f2a85e262effe6f",
+      "bytes": 9005
     },
     {
       "name": "automatic-lifecycle-live.json",
@@ -122,6 +122,11 @@
       "bytes": 1680
     },
     {
+      "name": "inferssd-0.1.5-windows-arm64.json",
+      "sha256": "cd83892f4f41d2dc4153fa0490b6522ab23184898ce3ecd3ba2536a24fe822d3",
+      "bytes": 11452
+    },
+    {
       "name": "load-observations.json",
       "sha256": "42a2abf77daf4de583a78843bf4c70a9b8ea9e8b081ea3cb31c55cde7ae9ae53",
       "bytes": 2716
@@ -155,6 +160,11 @@
       "name": "ornith-q4-npu-requests.json",
       "sha256": "16cba2797c5134be62da7d1dfeea12f79f0701dd0bce0b762896d2d31b1756a2",
       "bytes": 35213
+    },
+    {
+      "name": "osaurus-1.0.4-revalidation.json",
+      "sha256": "fbb05cf0dbda1ce3a94c5d8441bec625788ece1a03348458b04ed4a8a6521545",
+      "bytes": 80926
     },
     {
       "name": "project-harbor.txt",

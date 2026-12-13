@@ -1,16 +1,33 @@
 # Provider label and upgrade migration
 
-The default provider label is **NPU Hybrid**. It is short enough to identify the companion in Osaurus's compact provider badge. The label is a display name: CPU/GPU baselines and stock-engine delegation remain available, and the actual execution metadata determines which route ran.
+The default provider label is **NPU Hybrid**. This display name covers the helper's Hybrid, CPU and GPU profiles as well as requests delegated to Osaurus. Check [which engine answered](support-and-troubleshooting.md#check-which-engine-answered) to identify the route.
+
+Osaurus API clients use `<provider-id>/<helper-profile-id>`. Get the provider ID from `owned_by` for the selected model in Osaurus's `/v1/models` response. The helper's own API uses the raw profile ID. Preserve the full inner ID, including any `osaurus/` prefix. [Routing example and verification](osaurus-1.0.4-compatibility.md)
+
+## Connect or rename the provider
 
 Fresh connections use the concise name. When upgrading an already connected installation, the installer reconnects its existing owned provider. An unchanged legacy default, **Osaurus ARM64 Assist**, is renamed in place. Existing custom labels are preserved unless you explicitly pass a new `-ProviderName`.
 
-```powershell
-# After updating the installed scripts, reconnect/migrate the owned provider.
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Connect-Osaurus.ps1 -RootPath $AssistRoot
+If only the picker entry is missing, [check readiness and model discovery](support-and-troubleshooting.md#start-here) first. To connect or migrate the provider, use the installed scripts from PowerShell. Adjust `$AssistRoot` for a custom installation. The connector starts Osaurus and the helper as needed.
 
-# Optional deliberate custom label; subsequent ordinary upgrades preserve it.
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Connect-Osaurus.ps1 -RootPath $AssistRoot -ProviderName 'My local AI'
+```powershell
+$AssistRoot = Join-Path $env:LOCALAPPDATA 'OsaurusArm64Assist'
+$AssistScripts = Join-Path $AssistRoot 'app\scripts'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$AssistScripts\Connect-Osaurus.ps1" -RootPath $AssistRoot -RespectStartupDisabled
 ```
+
+For a deliberate custom label, append `-ProviderName 'My local AI'` to the same command. If Osaurus itself uses a different local port, specify its loopback origin with `-OsaurusUrl`. This also sets the source for model and idle preferences.
+
+## Change the helper port
+
+The helper's port (default 8082) is part of the registered provider URL. An ordinary reconnect refuses to change that URL in place. Changing an existing connection removes the owned provider and its credential, then creates a new registration. The provider ID can change. Keep the old label handy and plan to reselect any saved provider references.
+
+1. For a fresh, disconnected `-NoAutoStart` installation, skip to step 3. For an existing connection, wait for inference to finish and move any agents or defaults using this provider to a different model.
+2. With `$AssistRoot` and `$AssistScripts` set as above, run the installed `Disconnect-Osaurus.ps1` with `-RootPath $AssistRoot`, then `Stop.ps1` with the same argument. Stop if either reports an error. Leave ownership records intact.
+3. Set `port` in the installation's `config.json` to an [unused port](hardware-checklist.md#check-python-and-the-port) between 1024 and 65535. Preserve the API key and other settings.
+4. Run the connection command above, adding any custom label or Osaurus origin. Confirm the new port and `healthy: true` in [Status.ps1](support-and-troubleshooting.md#start-here), then reselect the model in Osaurus. A manual install remains manual unless you [enable automatic startup](automatic-lifecycle.md#disable-automatic-management).
+
+## How an in-place rename preserves identity
 
 The migration uses Osaurus's typed **PUT `/admin/providers/{existing-id}`** update with a JSON object containing only `name`. On the installed Osaurus 1.0.3 implementation, the update clones the existing provider and retains its ID, API key/reference, URL, enabled/default-model settings and headers when those fields are omitted. It does not delete/recreate the provider or rewrite its credential. Model IDs and agent/default-agent references therefore keep the same identity. The compact label is not a model rename.
 

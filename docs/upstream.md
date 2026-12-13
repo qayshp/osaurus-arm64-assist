@@ -1,6 +1,6 @@
 # Osaurus source status and contribution routes
 
-Checked against public/connected sources on **November 15, 2026**. This document is research and a suggested contribution route. No forum post, upstream issue, PR or comment was sent by this project during preparation.
+The source-access research below dates to **November 15, 2026**. [PR #12](https://github.com/qayshp/osaurus-arm64-assist/pull/12) added the drafts on December 10. They are proposals. No forum post, upstream issue, PR or comment was sent during their preparation. Recheck the Windows documentation, source availability and contribution rules before using either draft.
 
 Two short drafts are ready below. Each one stands alone and keeps to one idea. Check for an existing topic before you post, and do not post both to the same place.
 
@@ -18,7 +18,7 @@ This is not a request to make the NPU the default. The result depends on the mod
 
 ### Evidence
 
-One Surface Laptop 7, Snapdragon X Plus, Hexagon v73, 16 GB, Windows 11 ARM64, Osaurus for Windows 1.0.4.0. Model: Raptor 0.7 4B Q6_K. Fixed workload: 512 input tokens and 128 output tokens. One warm-up, three measured runs, medians.
+The November 14–15, 2026 tests used one Surface Laptop 7 with Snapdragon X Plus, Hexagon v73, 16 GB of RAM and Windows 11 ARM64. The [test environment](../evidence/environment.json) had Osaurus for Windows 1.0.3 installed. The native prototype timed Raptor 0.7 4B Q6_K outside Osaurus with a 2048-token context, 512 input tokens and 128 output tokens. The table gives medians from three runs after one warm-up.
 
 | Path | First text | Complete reply |
 |---|---:|---:|
@@ -26,7 +26,9 @@ One Surface Laptop 7, Snapdragon X Plus, Hexagon v73, 16 GB, Windows 11 ARM64, O
 | NPU offload | 0.82 s | 11.45 s |
 | NPU prompt, CPU generation | 0.86 s | 9.48 s |
 
-The same path costs more to start. Runtime-ready took 13.58 s against 3.87 s on the CPU, and peak full working set was 10.37 GiB against 7.21 GiB. On a second model the split helped short extraction and made a 128-token reply slower. Full NPU loading of a Q2 model failed with `fastrpc_mmap` error `0x00000200`, so this is not a general NPU offload result.
+The same path costs more to start. Runtime-ready took 13.58 s against 3.87 s on the CPU, and peak full working set was 10.37 GiB against 7.21 GiB. Ornith Q4 used a different split, keeping expert operations on CPU while the NPU handled supported remaining work. It helped short extraction and made a 128-token reply slower. Full NPU loading of Ornith Q2 failed with `fastrpc_mmap` error `0x00000200`.
+
+A [separate November 18 check](osaurus-1.0.4-compatibility.md) on Osaurus for Windows 1.0.4.0 verified Raptor Hybrid routing at 8192 tokens. It did not repeat the speed comparison.
 
 ### Smallest reproduction
 
@@ -34,7 +36,7 @@ The helper is a community project, not an Osaurus component. It installs a loopb
 
 1. Select Raptor 0.7 4B Q6_K under **NPU Hybrid**.
 2. Send one prompt with a long input and a short reply.
-3. Read `GET /metrics`. The `assist` record reports the requested and actual mode, the configured context, the fallback reason and the stage timings.
+3. Read the helper's authenticated `GET /metrics` before another request runs. Under `last_request`, check `model`, `requested_mode`, `actual_mode` and `fallback_reason`. For a native handoff, also check `last_request.context_length` and the transfer size and stage timings under `last_request.metrics`. A delegated reply reports `actual_mode: osaurus-native`.
 
 ### Ask
 
@@ -63,7 +65,7 @@ Three paths need to stay separate: full NPU offload, CPU expert work with NPU as
 
 ### Evidence
 
-Warm, the three paths differ by up to 28% on the fixed workload above. Cold, the handoff took 21.96 s to its first small answer against 5.26 s on the CPU, and it peaked at 10.37 GiB. Both numbers belong in the same recommendation. The [benchmark tables](benchmarks.md) keep the slower and failed runs next to the faster ones, and [the methodology](methodology.md) gives the exact workloads and timing boundaries.
+On one 16 GB Surface Laptop 7 with Snapdragon X Plus and Hexagon v73, the warmed Raptor Q6_K prototype processed 512 input tokens and generated 128 output tokens in a median 9.48 s with handoff, 11.45 s with NPU offload and 13.21 s on CPU. Handoff reduced the median by 28.2% versus CPU. In a separate fresh-process arithmetic check, handoff took 21.96 s to the first small answer against 5.26 s on CPU. Across loading and inference, the handoff process's full working set peaked at 10.37 GiB. The [benchmark tables](benchmarks.md) keep the slower and failed runs next to the faster ones, and [the methodology](methodology.md) gives the exact workloads and timing boundaries.
 
 ### Ask
 
@@ -77,7 +79,7 @@ The related [extension-host request](https://community.osaurus.ai/t/windows-plug
 
 The public [osaurus-ai/osaurus repository](https://github.com/osaurus-ai/osaurus) contains the macOS Swift application and is MIT licensed. Its [contribution guide](https://github.com/osaurus-ai/osaurus/blob/main/docs/CONTRIBUTING.md) describes Apple Silicon, macOS and Xcode development. That is a usable public contribution target for the Mac implementation; it is not the Windows C#/WinUI implementation.
 
-The public [documentation repository README](https://github.com/osaurus-ai/osaurus-docs/blob/master/README.md#osaurus-for-windows) describes Windows as a separate implementation and references `osaurus-ai/winsaurus`. A usable public checkout of that repository was not located: the repository endpoint returned 404 to the connected GitHub reader and did not appear in the checked public organization listing. A 404 does not establish whether a repository is private, moved or absent, and does not establish a permanent source-release policy.
+The public [documentation repository README](https://github.com/osaurus-ai/osaurus-docs/blob/master/README.md#osaurus-for-windows) describes Windows separately and references `osaurus-ai/winsaurus`. The GitHub API returned 404 for that repository during the original investigation and again on December 13, 2026. A 404 leaves the repository's location, access policy and any future source release unresolved.
 
 The [public Windows documentation baseline](https://github.com/osaurus-ai/osaurus-docs/blob/master/windows-baseline.json) references a Windows release branch/commit but still describes an older 0.1.9 baseline, reviewed November 3. The locally tested app was 1.0.3. Do not treat the documentation baseline as a current release inventory.
 

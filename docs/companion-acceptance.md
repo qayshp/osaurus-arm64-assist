@@ -14,7 +14,7 @@ The [follow-up receipt](../evidence/companion-model-sharing-followup.json) retai
 
 [Provenance and limitations](../evidence/companion-model-sharing-provenance.json) identify the downloaded control file, synthetic prompts, code revision and an interim unexplained cold-reload disconnect. The final source was checked with 244 automated tests and real inference on this laptop. Read-only residency checks avoid an additional assisted allocation when Osaurus already has a source model resident; they do not create an atomic memory reservation across independent app requests.
 
-The historical and packaged fixed benchmarks use batch/microbatch 512; automatic Osaurus defaults can use batch 2048 and model-derived sampling values. Those are different configurations, so their timings must not be treated as interchangeable. The native runtime pin remains the same. The following tables retain their original versions and settings.
+The Raptor handoff prototype, the packaged Raptor comparison and the native Ornith Q4 comparison used a batch and microbatch of 512 each. The [Ornith Q2 SDK runs](../evidence/ornith-q2-comparison.json) used a batch of 512 and microbatch of 128. Automatic Osaurus settings can use a batch of 2048 and model-derived sampling values. Timings across those configurations are not interchangeable, even with the same native runtime pin. The following tables retain their original versions and settings.
 
 ## What the receipts establish
 
