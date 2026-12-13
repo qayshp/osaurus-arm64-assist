@@ -46,7 +46,7 @@ A smaller community Q2_K quantization of the same 35B family was found, download
 
 The next experiment retained the original Q4 file and explicitly placed the large expert tensors on CPU while running supported remaining work on NPU. Memory mapping, disabled CPU repacking and explicit small-context/batch settings made this path runnable. The direct public llama.cpp C API exposed loading controls that were not available through the stock GenieX Windows model-config wrapper. No native library patch or compiler installation was needed.
 
-That Q4 hybrid improved exact document extraction but regressed fixed-length generation. This justified testing explicit choices rather than making assistance the default.
+That Q4 CPU-experts split improved exact document extraction but regressed fixed-length generation. This justified keeping the route optional. It differs from the Raptor `hybrid` state transfer below.
 
 Raptor's later prototype used a different division: NPU prompt processing followed by a single saved-state transfer to a CPU context. It preserved NPU-like first-text time and CPU-like steady decoding in the warmed fixed test. The two-context implementation increased startup time and memory demand sharply. Correct arithmetic and nine exact fact extractions supported the bounded pipeline check; they did not prove broad quality equivalence.
 
@@ -56,4 +56,6 @@ The repository documents the complete progression above, publishes sanitized num
 
 The app's default behavior was preserved during the historical tests. Optional apps were closed manually to reduce interference; the Windows AI workload service remained present, with intermittent NPU activity reported. The pagefile stayed automatically managed. No general process-killing, service-disabling, driver-upgrade or boot-policy recipe is implied for community users.
 
-No upstream PR, issue comment or forum post was made as part of the historical work. Native Osaurus support requires its maintainers' agreement and implementation. Contributions to llama.cpp or GenieX must follow those projects' current contribution rules, independently of this community repository.
+No upstream PR, issue comment or forum post was made during the November 14–15 investigation. Native Osaurus support requires its maintainers' agreement and implementation. Contributions to llama.cpp or GenieX must follow those projects' current contribution rules, independently of this community repository.
+
+For later work, see [the verification record and separate SSD experiments](status.md). The [evidence index](../evidence/README.md) links the installed companion tests and historical benchmark data.

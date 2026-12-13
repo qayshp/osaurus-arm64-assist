@@ -6,17 +6,57 @@ This is an experimental community companion for Windows ARM64 on Snapdragon. The
 
 - **The tray icon is missing.** Look under the **^** arrow next to the Windows clock. If you chose **Quit Helper**, follow the [restart steps for your installer](automatic-lifecycle.md).
 - **Raptor does not appear under NPU Hybrid.** Open Osaurus, check that **Raptor 0.7 4B Q6_K** has downloaded, and give Osaurus a moment to refresh its model list. Reopen the model picker. The tray can report a ready server before Osaurus finishes refreshing.
-- **The first reply fails or takes a while.** Try a short question with the original Raptor model in Osaurus to check that the GGUF loads on CPU. Hybrid also needs enough free RAM for the handoff and a compatible production-signed DSP package. The first Hybrid reply includes model loading.
+- **The first reply fails or takes a while.** The first Hybrid request loads two contexts and needs a compatible signed DSP package. Try a short question with the original Raptor model to check that Osaurus can load the file. Then wait for Osaurus to release the model before [checking the Hybrid route](#check-which-engine-answered).
 - **The tray cannot find an update.** The default channel checks for newer published releases with an installer and checksum. If you opted into previews, confirm that your Windows account is signed in to the GitHub CLI. [Published updates](releases.md#update-from-the-tray) · [Preview updates](releases.md#preview-updates-from-main)
 
-For a default installation, open PowerShell and run the installed status script:
+Open PowerShell and run the installed checks. For a custom installation, change `$AssistRoot` first.
 
 ```powershell
 $AssistRoot = Join-Path $env:LOCALAPPDATA 'OsaurusArm64Assist'
+$AssistPython = Join-Path $AssistRoot '.venv\Scripts\python.exe'
+$AssistConfig = Join-Path $AssistRoot 'config.json'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$AssistRoot\app\scripts\Status.ps1" -RootPath $AssistRoot -Json
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$AssistRoot\app\scripts\Doctor.ps1" -RootPath $AssistRoot -Json
 ```
 
-Use the actual path for a custom installation. Run `Doctor.ps1` from the same folder to inspect runtime integrity and signed DSP registration. It prints one row for each check and names the first thing to fix. These checks help diagnose setup. A successful model test establishes NPU execution. [What each check needs](hardware-checklist.md)
+`Status.ps1` checks the watcher and server identity. A healthy server can have `model_ready: false` while waiting for its first request or after an idle unload. `Doctor.ps1` reports runtime hashes, the catalog signature, driver inventory and a DSP registration hint. Keep these reports private unless you have removed local paths and identifiers.
+
+On builds with the expanded diagnostics, the Python command below prints one row per check and suggests what to fix first. The PowerShell report includes these under `companion.checks` and `companion.first_fix`. [Hardware checklist](hardware-checklist.md) · [Build and release differences](status.md)
+
+```powershell
+& $AssistPython -I -m osaurus_arm64_assist doctor --config $AssistConfig
+```
+
+## Check which engine answered
+
+Ask for a short sentence under **NPU Hybrid**. On [builds with Last reply](status.md#establish-your-starting-point), open the helper's tray menu. **Hexagon → CPU** means the helper transferred the prompt state to the CPU. **Osaurus** means the source engine handled the request. The model shown as loaded now can differ from the one that answered. On older builds, use [the metrics command](model-sharing.md#check-prompt-prefix-reuse-on-the-laptop) immediately after your request.
+
+To test the running helper directly, use the variables above. List its profiles and find the synchronized Raptor entry with `mode` set to `hybrid`. A profile already listed as `osaurus` will delegate.
+
+```powershell
+$Profiles = & $AssistPython -I -m osaurus_arm64_assist models list --config $AssistConfig | ConvertFrom-Json
+$Profiles | Select-Object id, mode, synced
+```
+
+Enter its full `id`, including any `osaurus/` prefix, when prompted below. This makes a separate request and loads the model if necessary.
+
+```powershell
+$ProfileId = Read-Host 'Helper profile ID'
+& $AssistPython -I -m osaurus_arm64_assist self-test --config $AssistConfig --model $ProfileId
+```
+
+Check `arithmetic_correct` for the answer and `assist` for the execution route. A correct answer alone leaves the route unknown.
+
+| Result | Interpretation |
+|---|---|
+| `actual_mode: hybrid` and `metrics.state_bytes` greater than zero | The worker copied state from the Hexagon context to the CPU context for continuation. |
+| `actual_mode: hybrid` and `metrics.state_bytes` equal to zero | No transfer occurred. A request capped at one token can finish on Hexagon. Allow a longer reply to test the handoff. |
+| `actual_mode: osaurus-native` | Osaurus chose its own device. Check `fallback_reason` and `source_model`. |
+| `actual_mode: cpu` | The helper used its CPU worker. Check `requested_mode` and `fallback_reason` for an explicit fallback. |
+
+For a request sent through Osaurus, read the authenticated [`/metrics` endpoint](model-sharing.md#check-prompt-prefix-reuse-on-the-laptop) immediately afterward. The same fields appear under `last_request`. Only the latest record is retained, so check the model and make sure the record changed before drawing a conclusion. The optional `self-test --tools` and `--json-object` checks make additional requests. The report's `assist` field describes only the arithmetic request.
+
+On a synchronized profile, `osaurus_residency_policy` means Osaurus already holds a model or is keeping one loaded. Even an idle model can trigger this before a new helper worker starts. Wait for Osaurus to unload it, or release it in Osaurus, then retry. **Unload model** in the helper tray releases only the helper's worker. `osaurus_residency_unavailable` means the helper could not confirm Osaurus's model state. [Model routing and settings](model-sharing.md#which-route-actually-runs)
 
 ## Execution choices
 
@@ -26,8 +66,8 @@ Use the actual path for a custom installation. Run `Doctor.ps1` from the same fo
 | `npu` | Normal Hexagon layer offload with CPU host/fallback work | Small Qwen and Raptor | Fast prompt processing; decode can be slower; model operations/types must be supported |
 | `hybrid` | NPU prompt/first token, one state copy, CPU continuation | Raptor 0.7 4B Q6_K, `spark2_5` | Two model/context objects, larger RAM/startup cost; state compatibility must be checked |
 | `cpu-experts` | Routed expert math/tensors on CPU, supported remaining work on NPU | Ornith 1.5 35B-A3B Q4_K_M and Q2_K, `qwen35moe` | Can aid input-heavy work while slowing long generation |
-| `gpu` | Normal Adreno OpenCL offload with CPU host/fallback work | Earlier Qwen and Raptor comparisons | Supported types and dispatch/memory costs matter; no universal advantage |
-| `gpu-experts` | Expert tensors/operations on CPU, eligible remaining work on OpenCL | Earlier Ornith CPU/OpenCL experiments | The measured large-Q4 and Q2 cases were slower than CPU |
+| `gpu` | Adreno OpenCL offload with CPU host and fallback work | Earlier Qwen and Raptor comparisons, [Ornith Q2_K OpenCL](../evidence/ornith-q2-comparison.json) with `cpu_experts: false` | The Q2_K fixed-token run finished slower than CPU |
+| `gpu-experts` | Expert tensors and operations on CPU, eligible remaining work on OpenCL | [Ornith Q4_K_M with CPU experts](../evidence/ornith-q4-earlier-opencl.json) | Both the fixed-token test and extraction finished slower than CPU |
 
 These describe the tested execution strategies, not permission to assume an arbitrary GGUF works in every mode. A new model, quantization, architecture, cache type or runtime revision needs its own load, correctness and performance tests. The benchmarked state handoff uses the same model weights, architecture and context/cache configuration in both contexts; it does not establish a portable on-disk session format between unrelated versions or devices.
 
@@ -35,10 +75,10 @@ Adreno OpenCL results are retained in [the benchmark record](benchmarks.md). A G
 
 ## Installable software and machine prerequisites are separate
 
-The user-level companion can be reinstalled independently of model files and device drivers. Follow the root README and checked-in lifecycle scripts for the actual commands and current command names. The server entry point is:
+The [per-user installation](../README.md#install-from-a-source-checkout) can be replaced independently of model files and drivers. Use [the installed lifecycle scripts](automatic-lifecycle.md#disable-automatic-management) for normal startup. For foreground diagnostics, first stop any managed server. In the same PowerShell session as above, run the following command. It reads the configured port and runs until interrupted with **Ctrl+C**.
 
 ```powershell
-python -m osaurus_arm64_assist serve --config <configuration.json> --host 127.0.0.1 --port 8082
+& $AssistPython -I -m osaurus_arm64_assist serve --config $AssistConfig
 ```
 
 The original Osaurus local API uses port 1337. A separately installed GenieX provider may use 8081. This companion defaults to 8082 so it need not replace either. Explicit profile names and provider model IDs let a user select assistance; merely downloading a GGUF into Osaurus does not activate the companion.
@@ -75,7 +115,7 @@ For the handoff mode, measure both contexts' startup and memory. The Raptor prot
 
 Companion 0.1.1 follows **Osaurus → Settings → Models → Local engine → Idle unload** by default. Choose the interval there, including **Never unload**. Existing configurations without `idle_source` also use this behavior after upgrading. The companion checks for changes about every five seconds; changing the preference in Osaurus does not require a companion restart.
 
-Use `scripts/Status.ps1 -RootPath <installation> -Json` to inspect `idle_policy`, or read the companion's `GET /health` response. Its `seconds` value is the effective interval, with zero disabling automatic idle expiry. The `status` explains where it came from:
+Inspect `idle_policy` in the [installed status output](#start-here) or the companion's `GET /health` response. The `seconds` value is the effective interval, with zero disabling automatic idle expiry. The `status` field identifies its source.
 
 | Status | Meaning |
 |---|---|
@@ -92,9 +132,11 @@ The preference reader uses an internal Windows app API observed on Osaurus 1.0.3
 
 ## When the helper is busy or low on memory
 
-The helper runs one reply at a time. A second `POST /v1/chat/completions` while a reply is active returns HTTP 429 with `Retry-After: 1` and the error type `rate_limit_error`. Osaurus retries or shows the error. Extend `queue_seconds` (0 to 60, 0 by default) to let the second request wait for the slot instead. After the wait it still returns 429.
+Chat requests, including delegated requests, share one slot with benchmarks. By default, a second request while the slot is occupied returns HTTP 429 (`rate_limit_error`). The client decides whether to retry. Wait for the active reply or benchmark to finish before resubmitting. [Builds with busy feedback](status.md#establish-your-starting-point) added the `Retry-After: 1` header, queue setting and tray controls described below.
 
-`GET /health` reports `busy: true` while a reply holds the slot. The tray menu shows **Busy — a reply is running** at the same time.
+To allow a short wait, set `queue_seconds` in the installed `config.json` to a whole number from 0 to 60. Zero disables waiting. A waiting request proceeds if it acquires the slot and returns 429 if the wait expires. `GET /health` reports `busy: true` while the slot is held. A manual unload during inference returns HTTP 409 and leaves the worker running.
+
+The tray's **Low memory** warning uses available physical RAM. The worker checks available system commit, which includes page-file capacity. Both compare against `memory_floor_mib` (512 MiB by default). A new load below the commit floor returns HTTP 503 with `memory_pressure`. The guard can also stop a running worker if available commit falls below that floor. Free memory before retrying. A separate 503 during a preview update means setup has reserved the server.
 
 ## When automatic startup or shutdown differs from expectations
 
@@ -114,4 +156,6 @@ If the user edited provider/configuration data after setup, removal should detec
 
 ## What has not been established
 
-Broad model quality, strict JSON/schema enforcement for every model, all tool-call formats, multimodal inputs, large contexts, sleep/resume, every Windows/Qualcomm driver combination, energy per response, long-duration stability and support on other NPU vendors require separate evidence. JSON Schema output accepts a small subset only: object root, typed properties, `required`, `enum`, `additionalProperties: false` and arrays. It rejects `$ref`, `oneOf`, `anyOf`, `allOf` and other keywords. Consult the project's current tests and release notes for companion behavior; historical performance data alone is not an acceptance certificate.
+The native `json_schema` response format supports a strict subset with an object root, typed properties, `required`, scalar `enum` values, `additionalProperties: false` and arrays with typed `items`. The grammar allows up to six optional properties per object. Keywords such as `$ref`, `oneOf`, `anyOf` and `allOf` fail native request validation. A synchronized profile can delegate such a request to Osaurus with `unsupported_request_features`. A fixed native profile rejects it. Check the actual route before attributing a successful response to the native decoder.
+
+Broad model quality, schema enforcement across models, other tool formats, multimodal inputs, larger contexts, sleep/resume, driver combinations, energy use, long sessions and other NPU vendors require separate evidence. Compare [versioned hardware results](companion-acceptance.md) with the [build you have](status.md).
