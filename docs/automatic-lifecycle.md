@@ -44,7 +44,7 @@ After an unload, the menu shows the result for a moment: **Model unloaded**, **M
 
 **Last reply** shows the engine used, model load time and any fallback reason. It can remain visible after unload. When the helper delegates a request, Osaurus handles its own loading and the load time is unavailable. [Check which engine answered](support-and-troubleshooting.md#check-which-engine-answered).
 
-Newer builds show the installed helper version above **Check for updates**. The tray follows published releases by default. **Advanced → Follow main previews** opts this Windows installation into checked builds from GitHub Actions. [Preview setup and update timing](releases.md#preview-updates-from-main)
+On 0.1.9 or later, the tray menu shows the installed helper version above **Check for updates**. The tray follows published releases by default. **Advanced → Follow main previews** opts this Windows installation into checked builds from GitHub Actions. [Preview setup and update timing](releases.md#preview-updates-from-main)
 
 If the desired model is missing, make sure its download has finished and reopen the picker. Osaurus can show an older list for about a minute. Osaurus for Windows 1.0.5 also paused provider retries for about 30 seconds after some lookup failures, including after a forced helper stop. The helper retries discovery while Osaurus catches up.
 

@@ -2,11 +2,22 @@
 
 Release notes for Osaurus ARM64 Assist. The package version is in `pyproject.toml`.
 
-## Unreleased
+## 0.1.9
 
 ### What changed
 
-- The tray menu shows the installed helper version above the update controls.
+- The tray menu shows the installed helper version above the update controls. The version comes from the installed package, so it follows each release.
+
+### Testing status
+
+- The tray version row needs a visual check on Windows 11 ARM64.
+- The tray rows, prompt cache and JSON Schema subset from 0.1.8 still need a run on Snapdragon hardware. Signing still needs a build with a real certificate. The published installer is unsigned.
+
+### Install or update
+
+Download the Windows ARM64 installer and the matching `.exe.sha256` file from the release. The community installer is unsigned. [Verify the checksum and check prerequisites](docs/releases.md).
+
+If the helper is already installed, right-click **NPU Hybrid** in the notification area and choose **Check for updates**, then **Install update**.
 
 ## 0.1.8
 
