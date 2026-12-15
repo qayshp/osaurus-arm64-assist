@@ -15,7 +15,7 @@ The watcher follows the Microsoft Store Osaurus app in your Windows session. If 
 
 Setup starts the watcher and adds its own entry in the current user's Windows Startup folder. You can turn that entry off in **Settings → Apps → Startup** or Task Manager's **Startup apps** tab. Setup preserves your choice on upgrades. Osaurus keeps its own sign-in preference.
 
-Starting with 0.1.7, setup also creates an **Osaurus ARM64 Assist** entry in **Start** and **Settings → Apps → Installed apps**. Custom installations append the installation ID to the Windows entries.
+Starting with 0.1.7, setup also creates an **Osaurus ARM64 Assist** entry in **Start** and **Settings → Apps → Installed apps**. Custom installations append the installation ID to the Windows entries. The Start entry uses the same egg icon as the tray.
 
 ## Tray status and Advanced models
 

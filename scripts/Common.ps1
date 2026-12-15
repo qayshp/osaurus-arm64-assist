@@ -479,7 +479,8 @@ function Get-AssistShortcutProperties {
         $shell = New-Object -ComObject WScript.Shell
         $shortcut = $shell.CreateShortcut($Path)
         return [pscustomobject]@{target_path=[string]$shortcut.TargetPath;arguments=[string]$shortcut.Arguments;
-            working_directory=[string]$shortcut.WorkingDirectory;description=[string]$shortcut.Description}
+            working_directory=[string]$shortcut.WorkingDirectory;description=[string]$shortcut.Description;
+            icon_location=[string]$shortcut.IconLocation}
     } finally {
         if ($shortcut) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcut) }
         if ($shell) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
@@ -487,7 +488,7 @@ function Get-AssistShortcutProperties {
 }
 
 function New-AssistShortcut {
-    param([Parameter(Mandatory=$true)]$Descriptor)
+    param([Parameter(Mandatory=$true)]$Descriptor, [switch]$Replace)
     Assert-AssistPathAncestors $Descriptor.shortcut_path
     # Publish a complete shortcut without overwriting one created by another app.
     $temporary = Join-Path (Split-Path -Parent $Descriptor.shortcut_path) ('.assist-' + [guid]::NewGuid().ToString('N') + '.lnk')
@@ -500,8 +501,18 @@ function New-AssistShortcut {
         $shortcut.WorkingDirectory = $Descriptor.working_directory
         $shortcut.Description = $Descriptor.description
         $shortcut.WindowStyle = 7
+        if ($Descriptor.PSObject.Properties['icon_location'] -and $Descriptor.icon_location) {
+            $shortcut.IconLocation = $Descriptor.icon_location
+        }
         $shortcut.Save()
-        [IO.File]::Move($temporary, $Descriptor.shortcut_path)
+        if ($Replace) {
+            if (-not (Test-Path -LiteralPath $Descriptor.shortcut_path -PathType Leaf)) {
+                throw 'The owned shortcut disappeared before its icon could be updated.'
+            }
+            [IO.File]::Replace($temporary, $Descriptor.shortcut_path, [System.Management.Automation.Language.NullString]::Value)
+        } else {
+            [IO.File]::Move($temporary, $Descriptor.shortcut_path)
+        }
     } finally {
         if ($shortcut) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcut) }
         if ($shell) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }

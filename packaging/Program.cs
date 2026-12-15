@@ -180,6 +180,7 @@ internal static class Program
         {
             "Invoke-Installer.ps1", "scripts/Install.ps1", "scripts/Install-Preview.ps1", "scripts/Connect-Osaurus.ps1",
             "scripts/ShellRegistration.ps1", "scripts/Start-AutoStart.ps1", "scripts/Uninstall.ps1",
+            "assets/OsaurusArm64Assist.ico",
             "src/osaurus_arm64_assist/tray.py", "src/osaurus_arm64_assist/updates.py",
             "pyproject.toml", "requirements.lock", "runtime.lock.json",
             "LICENSE", "dotnet/LICENSE.TXT", "dotnet/THIRD-PARTY-NOTICES.TXT"

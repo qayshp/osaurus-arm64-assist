@@ -130,7 +130,7 @@ try {
     # Package tracked source and the generated preview manifest, if requested.
     # Fixed ZIP timestamps and ordinal filename order keep packaging reproducible.
     $paths = @(
-        & git -C $repo -c core.quotePath=false ls-files -- docs scripts src pyproject.toml requirements.lock README.md LICENSE THIRD_PARTY_NOTICES.md CONTRIBUTING.md runtime.lock.json |
+        & git -C $repo -c core.quotePath=false ls-files -- docs scripts src assets pyproject.toml requirements.lock README.md LICENSE THIRD_PARTY_NOTICES.md CONTRIBUTING.md runtime.lock.json |
             Where-Object { $_ -notlike 'scripts/Test-*.ps1' -and $_ -ne 'scripts/test_loopback_http.py' }
     )
     $files = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
