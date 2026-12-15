@@ -1,11 +1,15 @@
 """Tray status and menu interactions."""
 
+import ctypes
 from itertools import cycle
+import os
 import struct
 import unittest
 from unittest import mock
 
-from osaurus_arm64_assist import tray, tray_icons
+from osaurus_arm64_assist import __version__, tray, tray_icons
+
+MF_BYPOSITION, MF_DISABLED = 0x400, 2
 
 
 class TrayMenuTests(unittest.TestCase):
@@ -268,6 +272,54 @@ class TrayMenuTests(unittest.TestCase):
         self.api.LoadIconW.assert_called_once_with(None, 32512)
         _, data = self.api.Shell_NotifyIconW.call_args.args
         self.assertEqual(data._obj.hIcon, 321)
+
+
+@unittest.skipUnless(os.name == "nt", "Windows-only Win32 popup menu check")
+class TrayWin32MenuTests(unittest.TestCase):
+    def setUp(self):
+        with mock.patch.object(tray.TrayIndicator, "_run"):
+            self.indicator = tray.TrayIndicator()
+        self.addCleanup(self.indicator.close)
+        self.api = self.indicator._api = tray._WindowsApi()
+        self.user32 = ctypes.WinDLL("user32", use_last_error=True)
+        self.user32.GetMenuItemCount.restype = ctypes.c_int
+        self.user32.GetMenuItemCount.argtypes = [tray.HANDLE]
+        self.user32.GetMenuStringW.restype = ctypes.c_int
+        self.user32.GetMenuStringW.argtypes = [tray.HANDLE, tray.UINT, ctypes.POINTER(ctypes.c_wchar), ctypes.c_int, tray.UINT]
+        self.user32.GetMenuState.restype = tray.UINT
+        self.user32.GetMenuState.argtypes = [tray.HANDLE, tray.UINT, tray.UINT]
+
+    def _rows(self, menu):
+        count = self.user32.GetMenuItemCount(menu)
+        self.assertGreater(count, 0)
+        rows = []
+        for index in range(count):
+            text = ctypes.create_unicode_buffer(256)
+            self.user32.GetMenuStringW(menu, index, text, len(text), MF_BYPOSITION)
+            rows.append((text.value, self.user32.GetMenuState(menu, index, MF_BYPOSITION)))
+        return rows
+
+    def test_real_popup_menu_shows_disabled_version_row_above_update_controls(self):
+        self.indicator.update("ready", advanced=False)
+        self.indicator.update_release("current", None)
+        rows = []
+
+        def inspect_menu(menu, flags, x, y, reserved, hwnd, rect):
+            rows.extend(self._rows(menu))
+            return 0
+
+        self.api.TrackPopupMenu = inspect_menu
+        self.indicator._menu(None, (300, 400))
+
+        self.assertTrue(rows)
+        labels = [text for text, _ in rows]
+        expected = f"Version {__version__}"
+        self.assertEqual(labels.count(expected), 1)
+        index = labels.index(expected)
+        self.assertNotEqual(rows[index][1] & (tray.MF_GRAYED | MF_DISABLED), 0)
+        check_index = labels.index("Check for updates")
+        self.assertLess(index, check_index)
+        self.assertEqual(rows[check_index][1] & (tray.MF_GRAYED | MF_DISABLED), 0)
 
 
 class TrayArtworkTests(unittest.TestCase):
