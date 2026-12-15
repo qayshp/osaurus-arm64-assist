@@ -44,7 +44,7 @@ Opting into previews allows the watcher to **install updates automatically** whe
 
 The watcher checks at startup and about every two minutes. **Check for updates** requests an immediate check and can retry a failed build. The watcher verifies the workflow run, commit, artifact digest, installer checksum and ARM64 executable. Setup defers while a request is active or a manually managed server is running. Changes to `requirements.lock` or `runtime.lock.json` require an interactive upgrade. For setup failures, inspect `logs\preview-setup.log` under the installation root.
 
-Check the package version in the installed environment even with the watcher stopped. Adjust `$AssistRoot` for a custom installation. The public 0.1.8 installer supports both checks below.
+Check the package version in the installed environment even with the watcher stopped. Adjust `$AssistRoot` for a custom installation. The public 0.1.9 installer supports both checks below.
 
 ```powershell
 $AssistRoot = Join-Path $env:LOCALAPPDATA 'OsaurusArm64Assist'
