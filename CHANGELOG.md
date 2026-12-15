@@ -13,6 +13,11 @@ Release notes for Osaurus ARM64 Assist. The package version is in `pyproject.tom
 - `response_format: json_schema` accepts an object root with typed properties, `required`, `enum`, `additionalProperties: false` and arrays. The helper rejects `$ref`, `oneOf`, `anyOf`, `allOf`, `patternProperties` and unknown keywords with a message that names the keyword. A generated rule set limits the reply to this subset, and the worker validates the result.
 - The installer build accepts a certificate thumbprint or a PFX file and signs the executable and the installer. Signing is optional. [Sign a build](docs/releases.md#sign-a-build).
 
+### Testing status
+
+- The tray rows, prompt cache and JSON Schema subset need a run on Snapdragon hardware. The source checks use fixtures.
+- Signing needs a build with a real certificate. The published installer is unsigned.
+
 ### Install or update
 
 Download the Windows ARM64 installer and the matching `.exe.sha256` file from the release. The community installer is unsigned. [Verify the checksum and check prerequisites](docs/releases.md).
