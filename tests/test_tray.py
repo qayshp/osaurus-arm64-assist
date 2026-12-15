@@ -1,9 +1,10 @@
 """Tray status and menu interactions."""
 
+import struct
 import unittest
 from unittest import mock
 
-from osaurus_arm64_assist import tray
+from osaurus_arm64_assist import tray, tray_icons
 
 
 class TrayMenuTests(unittest.TestCase):
@@ -242,6 +243,22 @@ class TrayMenuTests(unittest.TestCase):
         self.api.LoadIconW.assert_called_once_with(None, 32512)
         _, data = self.api.Shell_NotifyIconW.call_args.args
         self.assertEqual(data._obj.hIcon, 321)
+
+
+class TrayArtworkTests(unittest.TestCase):
+    def test_each_shape_is_sixteen_pixels_square_and_uses_the_palette(self):
+        for shape, rows in tray_icons.ARTWORK.items():
+            with self.subTest(shape=shape):
+                self.assertEqual(len(rows), 16)
+                self.assertTrue(all(len(row) == 16 for row in rows))
+                self.assertLessEqual(set("".join(rows)), set(tray_icons.PALETTE))
+
+    def test_icon_resource_is_a_32_bit_dib_with_a_mask(self):
+        resource = tray_icons.icon_resource("egg")
+        header = struct.unpack("<IiiHHIIiiII", resource[:40])
+        self.assertEqual(header[0], 40)
+        self.assertEqual(header[1:3], (16, 32))
+        self.assertEqual(len(resource), 40 + 16 * 16 * 4 + 16 * 4)
 
 
 if __name__ == "__main__":

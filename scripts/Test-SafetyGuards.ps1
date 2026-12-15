@@ -107,17 +107,31 @@ if ($PreviewUpdate) { exit 75 }
     $externalWeights = Join-Path $outside 'external-model.gguf'
     [IO.File]::WriteAllText($externalWeights,'external model fixture')
     Write-AssistJson (Join-Path $root 'config.json') @{schema_version=1;models=@(@{id='outside';path=$externalWeights;mode='cpu'});port=65000;api_key=('x'*48)}
+    New-Item -ItemType Directory -Force -Path (Join-Path $root 'app/assets') | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $root 'app/assets/OsaurusArm64Assist.ico'), [byte[]](0,0,1,0))
     $shellRegistration = Get-AssistShellRegistration $root
     Assert-Test ($shellRegistration.display_name.EndsWith("($($shellRegistration.installation_id))")) 'custom root has a distinct Windows app name'
     Register-AssistShellEntries $shellRegistration '0.0.0'
     Assert-Test (Test-Path -LiteralPath $shellRegistration.shortcut_path -PathType Leaf) 'per-user Start menu shortcut created'
+    $shortcut = Get-AssistShortcutProperties $shellRegistration.shortcut_path
+    Assert-Test ((Get-AssistShortcutIconKey $shortcut.icon_location) -ieq (Get-AssistShortcutIconKey $shellRegistration.icon_location)) 'Start menu shortcut uses the app icon'
     $shortcutHash = (Get-FileHash -LiteralPath $shellRegistration.shortcut_path).Hash
     Register-AssistShellEntries $shellRegistration '0.0.1'
     Assert-Test ((Get-FileHash -LiteralPath $shellRegistration.shortcut_path).Hash -eq $shortcutHash) 'upgrade preserves the existing Start menu shortcut'
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut($shellRegistration.shortcut_path)
+    $link.IconLocation = ',0'
+    $link.Save()
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($link)
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+    Register-AssistShellEntries $shellRegistration '0.0.1'
+    $shortcut = Get-AssistShortcutProperties $shellRegistration.shortcut_path
+    Assert-Test ((Get-AssistShortcutIconKey $shortcut.icon_location) -ieq (Get-AssistShortcutIconKey $shellRegistration.icon_location)) 'upgrade adds the app icon to an owned shortcut'
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($shellRegistration.registry_path, $true)
     try {
         Assert-Test ($key.GetValue('DisplayVersion') -eq '0.0.1') 'upgrade refreshes the Installed apps version'
         Assert-Test ($key.GetValue('DisplayName') -eq $shellRegistration.display_name) 'Windows entries use the same application name'
+        Assert-Test ($key.GetValue('DisplayIcon') -eq $shellRegistration.icon_location) 'Installed apps entry uses the app icon'
         $key.SetValue('UninstallString', 'foreign-entry')
         try {
             Assert-Refusal { & (Join-Path $PSScriptRoot 'Uninstall.ps1') -RootPath $root } 'uninstall refuses a changed Installed apps command'

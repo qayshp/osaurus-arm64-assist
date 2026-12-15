@@ -12,10 +12,12 @@ Release notes for Osaurus ARM64 Assist. The package version is in `pyproject.tom
 - `doctor` prints a table of compatibility checks and a **Fix first** line. The checks cover Windows and Python architecture, memory, runtime hashes, model files, the helper endpoint and the DSP catalog. It exits 1 only on a hard failure. [Hardware checklist](docs/hardware-checklist.md).
 - `response_format: json_schema` accepts an object root with typed properties, `required`, `enum`, `additionalProperties: false` and arrays. The helper rejects `$ref`, `oneOf`, `anyOf`, `allOf`, `patternProperties` and unknown keywords with a message that names the keyword. A generated rule set limits the reply to this subset, and the worker validates the result.
 - The installer build accepts a certificate thumbprint or a PFX file and signs the executable and the installer. Signing is optional. [Sign a build](docs/releases.md#sign-a-build).
+- The Start menu entry, the Installed apps entry and the installer use the same egg mark as the tray. The tray egg, hatchling and attention icons now use the Osaurus palette.
 
 ### Testing status
 
 - The tray rows, prompt cache and JSON Schema subset need a run on Snapdragon hardware. The source checks use fixtures.
+- The new launcher and tray icons need a visual check on Windows 11 ARM64.
 - Signing needs a build with a real certificate. The published installer is unsigned.
 
 ### Install or update

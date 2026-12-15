@@ -16,6 +16,7 @@
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AssemblyTitle>Osaurus ARM64 Assist Installer</AssemblyTitle>
     <Product>Osaurus ARM64 Assist</Product>
+    <ApplicationIcon>$(MSBuildProjectDirectory)\..\assets\OsaurusArm64Assist.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(InstallerPayload)' != ''">

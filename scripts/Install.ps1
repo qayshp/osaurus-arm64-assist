@@ -9,7 +9,7 @@ function Copy-AssistApp {
     param([Parameter(Mandatory=$true)][string]$Destination)
     New-Item -ItemType Directory -Path $Destination | Out-Null
     foreach ($name in @('pyproject.toml','requirements.lock','README.md','LICENSE','THIRD_PARTY_NOTICES.md',
-        'CONTRIBUTING.md','runtime.lock.json','preview-build.json','src','docs')) {
+        'CONTRIBUTING.md','runtime.lock.json','preview-build.json','src','docs','assets')) {
         $item = Join-Path $sourceRoot $name
         if (Test-Path -LiteralPath $item) { Copy-Item -LiteralPath $item -Destination $Destination -Recurse -Force }
     }

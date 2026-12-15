@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/OsaurusArm64Assist.png" width="96" alt="Osaurus ARM64 Assist egg icon"></p>
+
 # Osaurus ARM64 Assist
 
 An experimental helper for running **Raptor Hybrid** in Osaurus on Snapdragon Windows laptops. On the Hybrid route, Qualcomm Hexagon processes the prompt and first token, then the CPU continues the reply. Pick **NPU Hybrid** to try it with the Raptor model you already downloaded. Osaurus still manages your chats, downloads and settings.

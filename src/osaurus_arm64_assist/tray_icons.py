@@ -1,4 +1,8 @@
-"""Small tray artwork for the Windows notification area."""
+"""Small tray artwork for the Windows notification area.
+
+The shapes are original. They use the Osaurus palette so the helper looks at
+home beside the app, but they are not the Osaurus logo.
+"""
 
 import struct
 
@@ -8,54 +12,54 @@ ARTWORK = {
     "egg": (
         "................",
         "......####......",
-        ".....#ssss#.....",
-        "....#swwwws#....",
-        "...#swwwwwws#...",
-        "...#swwmmwws#...",
-        "..#swwwmwwwws#..",
-        "..#swwwwwwwws#..",
-        "..#swwwwwwmws#..",
-        "..#swwmwwmmws#..",
-        "..#swwwwwwwws#..",
-        "...#swwwwwws#...",
-        "...##ssssss##...",
-        ".....######.....",
+        ".....##wwww##...",
+        "....#wwwwwwww#..",
+        "...#wwwwwwwwww#.",
+        "...#wwwwwwwwww#.",
+        "..#wwwwttwwwwww#",
+        "..#wwwwttwwwwww#",
+        "..#wwwwwwwwwwww#",
+        "..#wwwwwwwwttww#",
+        "..#wwwwwwwwttww#",
+        "...#wwwwwwwwww#.",
+        "....#wwwwwwww#..",
+        ".....########...",
         "................",
         "................",
     ),
     "hatchling": (
         "................",
-        "......####......",
-        ".....#mmmm#.....",
-        "....#mmmmmm#....",
-        "....#mm#mmmm##..",
-        "....#mmmmmmmmm#.",
-        "....#mmmmm#####.",
-        "..#.#mmmm#..#...",
-        ".#w##mmmm#.#w#..",
-        ".#ww##mm#.#ww#..",
-        "..#www##w#ww#...",
-        "..#wwwwwwwww#...",
-        "...#sssssss#....",
-        "....#######.....",
+        ".......####.....",
+        "......#m#mm#....",
+        ".....#mmmmm##...",
+        ".....#mmmmmm#...",
+        "....#mmmmmmmm#..",
+        "....#mmmmmmmm#..",
+        "...#m#m#m#m#m#..",
+        "...#wwwwwwwwww#.",
+        "..#wwwwwwwwwwww#",
+        "..#wwwwwwwwwwww#",
+        "...#wwwwwwwwww#.",
+        "....#wwwwwwww#..",
+        ".....########...",
         "................",
         "................",
     ),
     "attention": (
         "................",
-        ".......##.......",
-        "......#aa#......",
-        "......#aa#......",
-        ".....#aaaa#.....",
-        ".....#a##a#.....",
-        "....#aa##aa#....",
-        "....#aa##aa#....",
-        "...#aaa##aaa#...",
+        "......####......",
+        "....##aaaa##....",
         "...#aaaaaaaa#...",
+        "..#aaaaaaaaaa#..",
+        "..#aaa##aaaaa#..",
+        "..#aaa##aaaaa#..",
+        "..#aaa##aaaaa#..",
+        "..#aaaaaaaaaa#..",
         "..#aaaa##aaaa#..",
         "..#aaaa##aaaa#..",
-        ".#aaaaaaaaaaaa#.",
-        ".##############.",
+        "...#aaaaaaaa#...",
+        "....##aaaa##....",
+        "......####......",
         "................",
         "................",
     ),
@@ -63,11 +67,11 @@ ARTWORK = {
 
 PALETTE = {
     ".": 0x00000000,
-    "#": 0xFF1E2B28,
-    "w": 0xFFFFF2D5,
-    "s": 0xFFD9C69E,
-    "m": 0xFF75D9A0,
-    "a": 0xFFFFCA68,
+    "#": 0xFF004243,  # Deep teal outline.
+    "w": 0xFFF1F0E9,  # Cream shell.
+    "m": 0xFFC0EC51,  # Lime hatchling.
+    "t": 0xFF098386,  # Teal speckles.
+    "a": 0xFFF2A93B,  # Amber attention badge.
 }
 
 
