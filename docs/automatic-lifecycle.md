@@ -30,6 +30,10 @@ Hover over **NPU Hybrid** in the Windows notification area. Look under the `^` o
 | Stopping | The helper is shutting down |
 | Needs attention | Check the [status output and logs](#status-and-troubleshooting) |
 
+Choose **Advanced → Show experimental models** in the tray menu to see more profiles. That preference affects the model list. Saved chats and agents retain their model IDs.
+
+The following controls arrived on `main` after the public 0.1.7 installer. Check [your build](status.md#establish-your-starting-point) if some are missing.
+
 The tray menu names the model the helper currently has loaded. After idle unload it shows **no model loaded**. Models loaded by Osaurus itself appear in the Osaurus tray menu.
 
 The menu also shows **Model memory** for the helper's model process and **Free RAM**. Choose **Unload model** to release the model now. While a reply runs, the menu shows **Busy — a reply is running**.
@@ -38,9 +42,7 @@ If free RAM falls below `memory_floor_mib`, the menu shows **Low memory — free
 
 After an unload, the menu shows the result for a moment: **Model unloaded**, **Model busy — a reply is running**, or **Unload failed — see the helper log**. A busy result keeps the model loaded. Loading a model again hides the old notice.
 
-After a reply through the helper, the tray menu shows **Last reply** with the engine used, model load time, and any fallback reason. Osaurus handles its own loading when the helper delegates a request, so that load time is unavailable.
-
-Choose **Advanced → Show experimental models** in the tray menu to see more profiles. That preference affects the model list. Saved chats and agents retain their model IDs.
+**Last reply** shows the engine used, model load time and any fallback reason. It can remain visible after unload. When the helper delegates a request, Osaurus handles its own loading and the load time is unavailable. [Check which engine answered](support-and-troubleshooting.md#check-which-engine-answered).
 
 The tray follows published releases by default. **Advanced → Follow main previews** opts this Windows installation into checked builds from GitHub Actions. [Preview setup and update timing](releases.md#preview-updates-from-main)
 

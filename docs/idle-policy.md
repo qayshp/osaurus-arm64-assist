@@ -22,11 +22,7 @@ The cache is `state/idle-policy.json` inside the installation. It contains the n
 
 ## See the effective policy
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Status.ps1 -Json
-```
-
-This command uses the default installation directory; add `-RootPath` for a custom installation. The same `idle_policy` object is available in the companion's `GET /health` response. A typical successful read looks like:
+Use the [installed status command](automatic-lifecycle.md#status-and-troubleshooting). The companion's `GET /health` response also includes `idle_policy`. A typical successful read contains the following fields.
 
 ```json
 {

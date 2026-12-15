@@ -2,14 +2,29 @@
 
 Download the `*-win-arm64.exe` installer and the matching `.exe.sha256` file from the same [GitHub release](https://github.com/qayshp/osaurus-arm64-assist/releases). Check the [prerequisites](../README.md#prerequisites) first. Setup installs the helper for your Windows account and can start Osaurus to register **NPU Hybrid**.
 
-The community installer is unsigned. Windows SmartScreen may show **Windows protected your PC** when you run it. Choose **More info**, then **Run anyway**. To verify the download, open PowerShell in the downloads folder, enter the name or path of the actual installer, and compare the **Hash** with the value in the downloaded `.sha256` file.
+The project's GitHub Actions installers are unsigned. Windows may show a SmartScreen warning. Check the [build and release status](status.md), confirm the download source and verify the checksum **before** running setup. Keep the original filenames together in one folder. Open PowerShell there and enter the installer filename when prompted.
 
 ```powershell
-$InstallerPath = Read-Host 'Path to the downloaded installer'
-Get-FileHash -Algorithm SHA256 -LiteralPath $InstallerPath
+$Installer = Get-Item -LiteralPath (Read-Host 'Installer filename') -ErrorAction Stop
+$Checksum = Get-Content -Raw -LiteralPath ($Installer.FullName + '.sha256') -ErrorAction Stop
+$Digest, $Name = $Checksum.Trim() -split '\s+', 2
+$Actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Installer.FullName -ErrorAction Stop).Hash
+if ($Name -cne $Installer.Name -or $Digest -ne $Actual) {
+    throw 'The filename or SHA-256 differs. Do not run this installer.'
+} else {
+    'Filename and SHA-256 match.'
+}
 ```
 
-If the hashes match, run the installer and press **Enter** in its setup window. Setup downloads the pinned Qualcomm runtime and Python dependencies. When it finishes, open Osaurus and select Raptor Q6_K under **NPU Hybrid**.
+A match confirms that the file agrees with the checksum from that release. It cannot independently establish publisher identity. If you trust the source and the check passed, run the installer and press **Enter** at the prompt. Setup downloads the pinned Qualcomm runtime and Python dependencies. When it finishes, open Osaurus and select Raptor Q6_K under **NPU Hybrid**.
+
+| Goal | Setup option |
+|---|---|
+| Connect a fresh default installation | Run the executable without arguments. It uses `%LOCALAPPDATA%\OsaurusArm64Assist`. |
+| Select native ARM64 Python | Pass `--python` and the full path to `python.exe`. The source script uses `-PythonPath`. |
+| Install into a new custom directory | Use the [source installer](../README.md#install-from-a-source-checkout) with `-RootPath` and `-ConnectOsaurus`. Choose a dedicated empty directory outside the source checkout. |
+| Update an existing installation | Pass `--root` and the path to the owned installation. This preserves a deliberately disconnected installation. Running setup without `--root` requests a connection at the default location. |
+| Check the packaged files only | Run `& $Installer.FullName --verify-payload` after verifying the download. It does not install the helper or run a model. |
 
 ## Update from the tray
 
@@ -17,30 +32,34 @@ The published release channel is the default. The helper checks GitHub when its 
 
 Choose **Install update** to download and verify the executable and checksum. Windows opens setup so you can confirm when to install. Setup uses your existing helper folder, including a custom folder. To retry after closing setup, choose **Check for updates** again.
 
-On this channel, **No newer release found** means the helper found no newer published installer with both required assets. A successful push to `main` makes its installer available through the preview channel below. If the tray reports a failed check or download, try again when GitHub is reachable.
+**No newer release found** means no eligible release appeared on the first page checked (up to 20 entries). The updater accepts published `vX.Y.Z` and `vX.Y.Z-alpha.N` tags with a strictly higher numeric package version. Both files need their exact release names and GitHub SHA-256 digests. A later alpha of the same numeric version or a successful workflow alone does not trigger a release update. If the tray reports a failed check or download, retry when GitHub is reachable.
 
 ## Preview updates from main
 
-Preview builds are unsigned like the other builds, and they are not published releases.
+Opting into previews allows the watcher to **install updates automatically** when idle. It follows successful pushes to `main` in `qayshp/osaurus-arm64-assist`, using the Windows ARM64 artifact from [Source and evidence checks](https://github.com/qayshp/osaurus-arm64-assist/actions/workflows/checks.yml). A new run can update the same numeric package version. Forks and manually dispatched builds do not supply this channel.
 
-Preview is an opt-in channel for following successful `main` builds on a test laptop. It uses the Windows ARM64 artifact from [Source and evidence checks](https://github.com/qayshp/osaurus-arm64-assist/actions/workflows/checks.yml). Public installers continue to come from [GitHub Releases](https://github.com/qayshp/osaurus-arm64-assist/releases).
+1. On the Windows account that runs the helper, install the [GitHub CLI](https://cli.github.com/) and sign in with `gh auth login --hostname github.com`. Check `gh auth status --hostname github.com`. The watcher needs `gh.exe` on its own PATH and a stored sign-in. The downloader removes `GH_TOKEN` and `GITHUB_TOKEN` from its environment. Restart the watcher if you just installed the CLI.
+2. If your current helper has no preview option, download and extract the `osaurus-arm64-assist-windows-arm64` artifact from the newest successful push to `main`. Verify its installer and checksum as above. Run that installer once with `--root` and your existing installation path.
+3. Right-click **NPU Hybrid** and select **Advanced → Follow main previews**. Clearing the checkmark returns to published release checks and leaves the installed build in place.
 
-1. On the Windows account that runs the helper, install the [GitHub CLI](https://cli.github.com/) and sign in with `gh auth login`. Use `gh auth status` to confirm the CLI is signed in.
-2. If your current helper has no preview option, download the `osaurus-arm64-assist-windows-arm64` artifact from the newest successful push to `main`. Verify and run its installer once in your existing installation folder. See the checksum instructions above. For a custom folder, pass `--root <installation-path>` to setup.
-3. Right-click **NPU Hybrid** and select **Advanced → Follow main previews**. Clear the checkmark to return to published release checks.
+The watcher checks at startup and about every two minutes. **Check for updates** requests an immediate check and can retry a failed build. The watcher verifies the workflow run, commit, artifact digest, installer checksum and ARM64 executable. Setup defers while a request is active or a manually managed server is running. Changes to `requirements.lock` or `runtime.lock.json` require an interactive upgrade. For setup failures, inspect `logs\preview-setup.log` under the installation root.
 
-The watcher checks when it starts and about every two minutes while running. **Check for updates** checks the selected channel immediately. For a qualifying build, the watcher verifies the workflow run, commit, artifact digest, installer checksum, and ARM64 executable before launching setup. It waits for helper inference to become idle before installing a preview automatically. If a preview changes the pinned Python dependencies or Qualcomm runtime, finish that update in interactive setup.
-
-To manage the same preference from PowerShell, use the installed helper's Python environment:
+Check the package version in the installed environment even with the watcher stopped. Adjust `$AssistRoot` for a custom installation. The public 0.1.7 installer supports only the first check below.
 
 ```powershell
 $AssistRoot = Join-Path $env:LOCALAPPDATA 'OsaurusArm64Assist'
 $AssistPython = Join-Path $AssistRoot '.venv\Scripts\python.exe'
 $AssistConfig = Join-Path $AssistRoot 'config.json'
+& $AssistPython -I -m osaurus_arm64_assist --version
+```
+
+On **preview-capable builds only**, use the same variables to check the channel and installed build identity.
+
+```powershell
 & $AssistPython -I -m osaurus_arm64_assist preview --config $AssistConfig status
 ```
 
-Replace `status` with `enable` or `disable` to change the channel. Use your actual installation folder for `$AssistRoot`. The [installed status script](automatic-lifecycle.md#status-and-troubleshooting) reports the update channel and preview run number and commit.
+Replace `status` with `enable` or `disable` to change the channel. `update_channel` reports the preference for this installation. `preview_run_number` and `preview_commit` come from the installed `app\preview-build.json` manifest and can be present on either channel. They are null without a manifest. The [installed status script](automatic-lifecycle.md#status-and-troubleshooting) reports these fields only when it can verify the running watcher.
 
 ## Build a draft release
 
@@ -51,13 +70,15 @@ Replace `status` with `enable` or `disable` to change the channel. Use your actu
 
 For an isolated upgrade check, use a disposable helper folder with its own port. Confirm that the command updates that folder and keeps its existing Osaurus connection choice. Installing into an intentionally disconnected test folder should leave it disconnected.
 
-Maintainers can build the same package locally with the [.NET SDK pinned for packaging](../packaging/global.json). Use PowerShell 7.4 or newer from the checkout.
+The automated `main` build embeds `preview-build.json` in the installer and includes it alongside the executable and checksum in the Actions artifact. A manual workflow run omits the manifest. Both workflows run `--verify-payload` on Windows ARM64 and generate the `.exe.sha256` file. Neither publishes a release.
+
+To build locally on Windows, use Git, PowerShell 7.4 or newer and the [.NET SDK pinned for packaging](../packaging/global.json). Run this from the repository root. Packaging reads the working copies of tracked files, so review `git status` first.
 
 ```powershell
 .\packaging\Build-Installer.ps1 -OutputDirectory (Join-Path $PWD 'dist/release')
 ```
 
-This command makes an unsigned installer, as before.
+This command creates an unsigned executable in `dist/release`. It does not generate a checksum file or a preview manifest.
 
 ### Sign a build
 
@@ -72,9 +93,12 @@ Pass the thumbprint of a certificate that is installed with its private key:
 Or pass a PFX file. Put its password in the `OSAURUS_ASSIST_PFX_PASSWORD` environment variable first. The script imports the file into `Cert:\CurrentUser\My` for the build and removes it after.
 
 ```powershell
-$env:OSAURUS_ASSIST_PFX_PASSWORD = Read-Host 'PFX password'
-.\packaging\Build-Installer.ps1 -PfxPath 'C:\keys\assist.pfx'
-Remove-Item Env:OSAURUS_ASSIST_PFX_PASSWORD
+try {
+    $env:OSAURUS_ASSIST_PFX_PASSWORD = Read-Host 'PFX password' -MaskInput
+    .\packaging\Build-Installer.ps1 -PfxPath 'C:\keys\assist.pfx'
+} finally {
+    Remove-Item Env:OSAURUS_ASSIST_PFX_PASSWORD -ErrorAction SilentlyContinue
+}
 ```
 
 Do not pass either signing option together, and do not put the PFX password in the script or on the command line. Signing uses SHA-256 and the DigiCert timestamp service, so the build needs network access.
@@ -85,8 +109,6 @@ Check a signature by hand:
 Get-AuthenticodeSignature -LiteralPath '.\dist\OsaurusArm64Assist-0.1.8-win-arm64.exe' | Format-List Status, SignerCertificate
 ```
 
-`Status` must be `Valid`, and the signer must be the expected certificate. A matching SHA-256 hash does not prove who built the file. Only a valid signature does.
-
-An unsigned build shows the SmartScreen warning above. A signature from a trusted certificate removes the warning after Windows builds reputation for the certificate. A new certificate can still show a warning at first. The current GitHub Actions workflow makes unsigned builds.
+For a signed build, use the actual output filename. Confirm `Status` is `Valid` and the signer is the expected certificate. Compute any published checksum from the final signed file. A valid signature does not guarantee that Windows will suppress a SmartScreen warning.
 
 The runner's payload check covers the executable and bundled setup files. Physical Hexagon inference needs a separate test on Snapdragon hardware. See the [benchmark record](benchmarks.md) for hardware results.

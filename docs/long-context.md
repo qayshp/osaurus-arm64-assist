@@ -15,7 +15,9 @@ All documents and conversation histories are synthetic. A deterministic shipping
 | [8K hybrid, repack off](../evidence/raptor-context-8k.json) | 6216 / 6379 | 39 | 4/4 passed, including repeated requests |
 | [16K hybrid, repack off](../evidence/raptor-context-16k.json) | 12366 / 12685 | 39 | 2/2 passed |
 
-Passing also requires the actual configured native context, `actual_mode: hybrid`, no stock-engine fallback, positive serialized state bytes and transfer time, and more than one generated token so continuation runs after the handoff. An allocated large context with a short prompt is insufficient. [Provenance](../evidence/raptor-context-provenance.json) records the setup and retained failures.
+Passing also requires the actual configured native context, `actual_mode: hybrid`, no stock-engine fallback, positive serialized state bytes and transfer time, and more than one generated token so continuation runs after the handoff. An allocated large context with a short prompt is insufficient. The [test provenance](../evidence/raptor-context-provenance.json) also records an earlier 4K capacity attempt with 3072 input tokens and 16 requested output tokens. It ended in `RemoteDisconnected` before a result was recorded. The cause remains unknown. The two successful 4K extraction checks in the table came later.
+
+The [installed 0.1.4 check](../evidence/raptor-context-installed.json) also exercised automatic 8K selection with repacking off. The direct request used 6379 input and 39 output tokens. The same synthetic history through Osaurus used 6533 input and 32 output tokens. Both returned the three expected codes and reported a Hybrid handoff without fallback.
 
 A separate [near-boundary capacity test](../evidence/raptor-context-16k-boundary.json) passed two measured runs with **16128 input and 32 generated tokens** in a 16384-token hybrid context. Those deterministic random-token runs exercise nearly the entire cache and CPU handoff; they do not establish answer quality. Their state transfers were about 675 MiB.
 
@@ -41,4 +43,16 @@ To check reuse, read `last_request.metrics.reused_prompt_tokens` after two relat
 
 The quality client uses JSON output, which the server validates before emitting text chunks. Its client first-text time therefore measures validated-object delivery. Engine first-token, prefill, transfer and continuation timings remain separately available. These checks do not measure energy, battery life, physical NPU utilization counters or long-duration stability.
 
-Reproduce with `tools/context_acceptance.py --help` and explicitly fixed test profiles. Its `--dry-run` writes synthetic requests without HTTP. A CPU comparison uses the same model file/context; each load policy remains recorded. Optional exact-token performance tests are separate from text-answer checks. No old 2K benchmark files were changed.
+## Reproduce the workload
+
+Run `python tools/context_acceptance.py --help` from a [prepared checkout](../CONTRIBUTING.md#source-checks). Even a dry run reads a profile and checks the configured context. To inspect the synthetic prompts without an installation, HTTP or model loading, use this disposable PowerShell fixture.
+
+```powershell
+$Fixture = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))
+$ConfigPath = Join-Path $Fixture.FullName 'fixture.json'
+'{"models_source":"fixed","models":[{"id":"fake","mode":"hybrid","context":4096}]}' |
+    Set-Content -LiteralPath $ConfigPath -Encoding ascii
+python tools/context_acceptance.py --dry-run --config $ConfigPath --model fake --context 4096 --output (Join-Path $Fixture.FullName 'workload.json')
+```
+
+Expect `dry_run: true`, zero executed cases and `passed: null`. The generated file contains the synthetic workloads. For a live check use a real [fixed profile](model-sharing.md#fixed-profiles-for-experiments) with matching context and the owner's permission. Keep prompt reuse off to reproduce the historical tests. A CPU comparison requires the same model file and context. Record loading policy separately. The optional exact-token performance tests measure a different workload from the text-answer checks.

@@ -1,6 +1,10 @@
 # Osaurus ARM64 Assist
 
-An experimental helper for running **Raptor Hybrid** in Osaurus on Snapdragon Windows laptops. The Qualcomm Hexagon NPU processes the prompt, and the CPU generates the rest of the reply. Pick **NPU Hybrid** in Osaurus to try it with the Raptor model you already downloaded.
+An experimental helper for running **Raptor Hybrid** in Osaurus on Snapdragon Windows laptops. On the Hybrid route, Qualcomm Hexagon processes the prompt and first token, then the CPU continues the reply. Pick **NPU Hybrid** to try it with the Raptor model you already downloaded. Osaurus still manages your chats, downloads and settings.
+
+[Quick start](#quick-start-with-existing-models) · [Which engine answered?](docs/support-and-troubleshooting.md#check-which-engine-answered) · [Builds and next work](docs/status.md) · [Developer setup](CONTRIBUTING.md) · [Agent guide](AGENTS.md)
+
+The [build comparison](docs/status.md#establish-your-starting-point) distinguishes the public installer from newer source features. Reading an installed copy? Open the [full repository](https://github.com/qayshp/osaurus-arm64-assist) for `AGENTS.md`, tests and benchmark files omitted from the installer.
 
 ## Why try it?
 
@@ -13,7 +17,7 @@ Raptor Hybrid is worth trying for longer prompts, such as summarizing a document
 - **Native ARM64 Python 3.11 or newer** with `pip` and `venv`. Choose a Windows ARM64 installer. [Python downloads](https://www.python.org/downloads/windows/)
 - **A trusted signed DSP package** for the code that runs on the NPU. The Surface used in the benchmarks already had a compatible package registered. Helper setup downloads the pinned runtime for your Windows account. Machine-wide DSP provisioning is a separate step. [What signed provisioning requires](docs/support-and-troubleshooting.md#installable-software-and-machine-prerequisites-are-separate)
 
-Check your PC against the [hardware checklist](docs/hardware-checklist.md) before setup. The `doctor` command prints the same checks.
+Check your PC against the [hardware checklist](docs/hardware-checklist.md) before setup. The [installed diagnostics](docs/support-and-troubleshooting.md#start-here) help identify setup problems afterward.
 
 This is community alpha software. Performance and compatibility depend on your model, drivers and available RAM. On the tested laptop, larger models and contexts sometimes came close to exhausting physical memory. [Support and troubleshooting](docs/support-and-troubleshooting.md)
 
@@ -21,13 +25,14 @@ This is community alpha software. Performance and compatibility depend on your m
 
 1. In Osaurus, download **Raptor 0.7 4B Q6_K** if you do not already have it.
 2. On [GitHub Releases](https://github.com/qayshp/osaurus-arm64-assist/releases), open the newest release with Windows ARM64 installer assets. Download its `.exe` and matching `.sha256` file. [Verify the checksum](docs/releases.md), then run the executable and press **Enter** at the setup prompt. Setup connects the helper to Osaurus for your Windows account.
-3. Open Osaurus and look for the **NPU Hybrid** hatchling icon in the Windows notification area, including the `^` overflow menu. When the tooltip says **Ready**, pick the Raptor model under **NPU Hybrid** and try “Reply with the number 42.” The first request loads the model. If the entry takes a moment to appear, reopen the model picker. [Tray states and troubleshooting](docs/automatic-lifecycle.md#tray-status-and-advanced-models)
+3. Open Osaurus and look for the **NPU Hybrid** hatchling icon in the Windows notification area, including the `^` overflow menu. When the tooltip says **Ready**, pick the Raptor model under **NPU Hybrid** and ask for a short sentence. The first request can take longer while the model loads. If the entry takes a moment to appear, reopen the model picker. [Tray states and troubleshooting](docs/automatic-lifecycle.md#tray-status-and-advanced-models)
+4. [Check which engine answered](docs/support-and-troubleshooting.md#check-which-engine-answered). Osaurus can handle the request itself if it already holds a model or the requested settings exceed the helper's limits. Newer previews show the route under **Last reply**.
 
 The helper reads your existing model file and follows supported settings from Osaurus. Try **Auto** for context first. Raptor Hybrid uses **8K** in Auto, with **16K** available as an explicit choice. The 16K test left little free RAM on the tested Surface. Set idle unload in **Osaurus → Settings → Models → Local engine**. [Context results](docs/long-context.md) · [How models and settings are shared](docs/model-sharing.md) · [Idle policy](docs/idle-policy.md)
 
 ## Use, update, or remove the helper
 
-- **Start and stop.** Opening Osaurus normally brings up the helper. Right-click the **NPU Hybrid** tray icon and select **Quit Helper** to stop it and release its model memory. Osaurus stays open. While a model is loaded, the menu shows its memory and free RAM. Choose **Unload model** to release it without quitting the helper. A low free-RAM warning and a busy row appear when they apply. [Tray rows and unload results](docs/automatic-lifecycle.md#tray-status-and-advanced-models) On 0.1.7 or later, open **Osaurus ARM64 Assist** in Windows Start to resume. On 0.1.6, press **Win+R**, enter `shell:startup`, and open the helper's sign-in shortcut. [Automatic lifecycle](docs/automatic-lifecycle.md)
+- **Start and stop.** The watcher follows Osaurus. Right-click **NPU Hybrid → Quit Helper** to release its model memory and stop the helper. Osaurus stays open. On 0.1.7 or later, open **Osaurus ARM64 Assist** in Windows Start to resume. See [older versions and preview tray controls](docs/automatic-lifecycle.md#tray-status-and-advanced-models) for details.
 - **Update.** The helper checks for published releases by default. Right-click **NPU Hybrid → Check for updates**, then choose **Install update** if offered and confirm in setup. To follow successful builds of `main` on a test laptop, enable [preview updates](docs/releases.md#preview-updates-from-main).
 - **Uninstall.** In Osaurus, switch any agent or default that uses **NPU Hybrid** to another model. On 0.1.7 or later, use **Settings → Apps → Installed apps → Osaurus ARM64 Assist → Uninstall**. For 0.1.6 or a configuration backup, use the installed uninstall script below. Existing chats and downloaded model files stay in Osaurus.
 
@@ -87,7 +92,7 @@ $AssistRoot = Join-Path $env:LOCALAPPDATA 'OsaurusArm64Assist'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install.ps1 -RootPath $AssistRoot -ConnectOsaurus
 ```
 
-If Python detection fails, pass `-PythonPath` with the full path to your ARM64 `python.exe`. For manual-only setup, add `-NoAutoStart`. Setup verifies the pinned runtime and Python dependencies, and creates an installation-specific API key. Existing owned provider registrations upgrade in place. [Provider labels and recovery](docs/provider-label.md)
+If Python detection fails, pass `-PythonPath` with the full path to your ARM64 `python.exe`. For manual-only setup, add `-NoAutoStart`. Setup verifies the pinned runtime and Python dependencies, and creates an installation-specific API key. Existing owned provider registrations upgrade in place. [Provider labels and recovery](docs/provider-label.md) · [Development without installing the helper](CONTRIBUTING.md#source-checks)
 
 </details>
 
@@ -100,18 +105,22 @@ If Python detection fails, pass `-PythonPath` with the full path to your ARM64 `
 <details>
 <summary>Reproduce the fixed-token comparison</summary>
 
-Define `$AssistPython` and `$AssistConfig` as shown in the installed-copy commands above. Then create fixed aliases that use the existing Raptor GGUF and keep the same benchmark settings across runs. Use the exact file stem from `models discover` or supply `--path` to disambiguate.
+Define `$AssistPython` and `$AssistConfig` as shown in the installed-copy commands above. Create fixed aliases that use the existing Raptor GGUF. Use the exact file stem from `models discover` or supply `--path` to disambiguate. These commands change the installed profile list. Use unused IDs. Fixed profiles bypass the Osaurus residency check, so release other models before testing and keep prompt reuse off for this comparison.
 
 ```powershell
 & $AssistPython -m osaurus_arm64_assist models add --config $AssistConfig --id raptor/cpu --mode cpu --osaurus-model Raptor-0.7-4B-Q6_K --settings-source fixed --context 2048 --threads 6 --batch-threads 10 --batch 512 --microbatch 512 --repack
 & $AssistPython -m osaurus_arm64_assist models add --config $AssistConfig --id raptor/npu --mode npu --osaurus-model Raptor-0.7-4B-Q6_K --settings-source fixed --context 2048 --threads 6 --batch-threads 10 --batch 512 --microbatch 512 --power-mode balanced --repack
 & $AssistPython -m osaurus_arm64_assist models add --config $AssistConfig --id raptor/hybrid-fixed --mode hybrid --osaurus-model Raptor-0.7-4B-Q6_K --settings-source fixed --context 2048 --threads 6 --batch-threads 10 --batch 512 --microbatch 512 --power-mode balanced --repack
+```
 
+Wait for the running helper to refresh its inventory and confirm the aliases using [the authenticated report command](docs/model-sharing.md#check-prompt-prefix-reuse-on-the-laptop) with `/sync`. Use a fresh output path for each mode.
+
+```powershell
 $AssistResult = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'raptor-hybrid-fixed.json'
 & $AssistPython -m osaurus_arm64_assist benchmark --config $AssistConfig --model raptor/hybrid-fixed --output $AssistResult --prompt-tokens 512 --generated-tokens 128 --repetitions 3 --warmup 1 --seed 42
 ```
 
-Restart the helper after updating fixed profiles. Repeat the benchmark for each mode using separate output files. The synthetic token IDs give the same amount of work to each mode. See the [methodology](docs/methodology.md) for how the timings are measured and the [model-sharing reference](docs/model-sharing.md#fixed-profiles-for-experiments) for other fixed settings.
+Repeat the benchmark for each mode using separate output files. The synthetic token IDs give the same amount of work to each mode. See the [methodology](docs/methodology.md) for how the timings are measured and the [model-sharing reference](docs/model-sharing.md#fixed-profiles-for-experiments) for other fixed settings.
 
 For original Ornith Q4, use `--osaurus-model Ornith-1.5-35B-Q4_K_M --settings-source fixed --no-repack` with separate `cpu` and `cpu-experts` profiles and otherwise matching settings. Large models can use substantial RAM. `models remove --config ... --id ...` removes an alias and leaves its weights on disk.
 
