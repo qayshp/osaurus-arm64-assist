@@ -28,7 +28,7 @@ A match confirms that the file agrees with the checksum from that release. It ca
 
 ## Update from the tray
 
-The published release channel is the default. The helper checks GitHub when its tray watcher starts and about once a day while it runs. To check now, right-click **NPU Hybrid** in the Windows notification area and choose **Check for updates**. The icon may be under the **^** arrow. When an eligible update is available, the menu shows **Install update** with its version.
+The published release channel is the default. Newer builds show the installed helper version above **Check for updates**. The helper checks GitHub when its tray watcher starts and about once a day while it runs. To check now, right-click **NPU Hybrid** in the Windows notification area and choose **Check for updates**. The icon may be under the **^** arrow. When an eligible update is available, the menu shows **Install update** with its version.
 
 Choose **Install update** to download and verify the executable and checksum. Windows opens setup so you can confirm when to install. Setup uses your existing helper folder, including a custom folder. To retry after closing setup, choose **Check for updates** again.
 

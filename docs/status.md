@@ -50,10 +50,11 @@ Ornith Q4 and Q2 use a different experimental split with CPU experts. Keep it se
 - **Portability retest, Dec 13, `f9d3101`.** On the same Windows ARM64 host, all 30 compatibility tests passed. The full suite passed 398 of 399 with the same directory symlink skip and no failures. Compilation and evidence validation passed. The collection tests now simulate native ARM64 and emulated x64 Python with fixed memory inputs. Production diagnostics are unchanged.
 - **Local source checks, Dec 15, `9ca3df5`.** Linux x86_64, CPython 3.12. All 401 tests passed. Compilation, public-evidence validation and the nine-entry ICO structure passed. No Windows, PowerShell, installer or hardware run happened in this review.
 - **Release verification, Dec 15, `9ca3df5`.** The public installer and checksum download without signing in. The SHA-256 matches `f2a3fd7d`. The executable is ARM64 PE `0xAA64`, reports version 0.1.8, and contains the nine icon sizes. `_select_release` selects `v0.1.8-alpha.1` from `0.1.7` and returns none for `0.1.8`. No Windows install or hardware inference ran.
+- **Tray version row, Dec 15, working tree.** The tray menu shows the installed package version above the update controls. All 403 tests passed. No Windows visual check ran.
 
 ## Where to continue
 
-The 0.1.8 release is published. The next work is the Snapdragon checks and a signed build. No open project issue specified a broader priority order at review. These are ways to contribute within the available environment.
+The 0.1.8 release is published. The working tree adds a tray row that shows the installed version. The next work is the Snapdragon checks and a signed build. No open project issue specified a broader priority order at review. These are ways to contribute within the available environment.
 
 **Without a device** — Run the [source checks](../CONTRIBUTING.md#source-checks). For compatibility changes, rerun `python -m unittest discover -s tests -p 'test_compat.py' -v`. Keep host-dependent inputs explicit. For a potential next task, investigate the 2K assumptions in the acceptance client below. A replay at 8K would need to verify fresh route metrics for each request and preserve the existing 2K checks.
 

@@ -2,6 +2,12 @@
 
 Release notes for Osaurus ARM64 Assist. The package version is in `pyproject.toml`.
 
+## Unreleased
+
+### What changed
+
+- The tray menu shows the installed helper version above the update controls.
+
 ## 0.1.8
 
 ### What changed

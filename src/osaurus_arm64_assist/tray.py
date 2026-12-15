@@ -5,6 +5,7 @@ import os
 import threading
 import uuid
 
+from . import __version__
 from .tray_icons import ARTWORK, icon_resource
 
 
@@ -344,6 +345,7 @@ class TrayIndicator:
                 return
             submenu = None  # The parent menu now owns it.
             api.AppendMenuW(menu, MF_SEPARATOR, 0, None)
+            api.AppendMenuW(menu, MF_GRAYED, 0, f"Version {__version__.replace('&', '&&')}")
             update_label = UPDATE_STATUS.get(update_state)
             if preview and update_state == "current":
                 update_label = "Main preview is up to date"

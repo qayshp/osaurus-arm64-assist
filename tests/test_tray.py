@@ -1,5 +1,6 @@
 """Tray status and menu interactions."""
 
+from itertools import cycle
 import struct
 import unittest
 from unittest import mock
@@ -9,11 +10,14 @@ from osaurus_arm64_assist import tray, tray_icons
 
 class TrayMenuTests(unittest.TestCase):
     def setUp(self):
+        self.version = mock.patch.object(tray, "__version__", "9.9.9")
+        self.version.start()
+        self.addCleanup(self.version.stop)
         with mock.patch.object(tray.TrayIndicator, "_run"):
             self.indicator = tray.TrayIndicator()
         self.addCleanup(self.indicator.close)
         self.api = self.indicator._api = mock.Mock()
-        self.api.CreatePopupMenu.side_effect = (100, 200, 100, 200)
+        self.api.CreatePopupMenu.side_effect = cycle((100, 200))
 
     def test_advanced_selection_queues_one_action_and_reflects_current_state(self):
         self.indicator.update("ready", advanced=True)
@@ -179,6 +183,28 @@ class TrayMenuTests(unittest.TestCase):
         self.assertTrue(self.indicator.take_quit_request())
         self.assertFalse(self.indicator.take_quit_request())
         self.assertFalse(self.indicator.take_toggle_request())
+
+    def test_menu_shows_the_installed_version_above_update_controls(self):
+        self.indicator.update_release("current", None)
+        self.api.TrackPopupMenu.return_value = 0
+
+        self.indicator._menu(50, (300, 400))
+
+        labels = [call.args[3] for call in self.api.AppendMenuW.call_args_list
+                  if len(call.args) > 3 and isinstance(call.args[3], str)]
+        self.assertIn("Version 9.9.9", labels)
+        self.assertLess(labels.index("Version 9.9.9"), labels.index("Check for updates"))
+
+    def test_version_row_is_visible_in_each_update_state(self):
+        for state, offered in (("idle", None), ("checking", None), ("current", None),
+                               ("available", "0.1.7"), ("downloading", "0.1.7"),
+                               ("preview_waiting", "52")):
+            with self.subTest(state=state):
+                self.indicator.update_release(state, offered)
+                self.api.TrackPopupMenu.return_value = 0
+                self.api.AppendMenuW.reset_mock()
+                self.indicator._menu(50, (300, 400))
+                self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Version 9.9.9")
 
     def test_update_menu_queues_the_displayed_version(self):
         self.indicator.update_release("available", "0.1.7")
