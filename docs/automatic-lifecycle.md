@@ -32,7 +32,7 @@ Hover over **NPU Hybrid** in the Windows notification area. Look under the `^` o
 
 Choose **Advanced → Show experimental models** in the tray menu to see more profiles. That preference affects the model list. Saved chats and agents retain their model IDs.
 
-The following controls arrived on `main` after the public 0.1.7 installer. Check [your build](status.md#establish-your-starting-point) if some are missing.
+The following controls are in 0.1.8 and later. Check [your build](status.md#establish-your-starting-point) if some are missing.
 
 The tray menu names the model the helper currently has loaded. After idle unload it shows **no model loaded**. Models loaded by Osaurus itself appear in the Osaurus tray menu.
 

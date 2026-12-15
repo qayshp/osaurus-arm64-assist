@@ -58,7 +58,7 @@ Before allocating a worker for a synchronized profile with source settings, the 
 
 Before starting a native worker, the companion releases any incompatible worker and checks available Windows system commit against `memory_floor_mib` (512 MiB by default). If commit is already below the floor, the API returns HTTP 503 with code `memory_pressure`. Free memory or wait for other work to finish, then retry. The floor applies to commit, which includes page-file capacity. It does not estimate whether the model will fit in physical RAM. The background guard still monitors commit after the worker starts.
 
-Prompt-prefix reuse is experimental on builds after the public 0.1.7 installer. It defaults off. On a test installation, set `"prompt_cache": true` in the helper configuration and restart the helper to allow reuse. Restore the previous setting after testing. Verify it again after a configuration import. The [CLI import list](../src/osaurus_arm64_assist/cli.py) currently omits this switch. [How reuse is measured](methodology.md)
+Prompt-prefix reuse is experimental in 0.1.8 and later. It defaults off. On a test installation, set `"prompt_cache": true` in the helper configuration and restart the helper to allow reuse. Restore the previous setting after testing. Verify it again after a configuration import. The [CLI import list](../src/osaurus_arm64_assist/cli.py) currently omits this switch. [How reuse is measured](methodology.md)
 
 ## Check prompt-prefix reuse on the laptop
 
