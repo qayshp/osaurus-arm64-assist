@@ -34,6 +34,8 @@ Choose **Install update** to download and verify the executable and checksum. Wi
 
 **No newer release found** means no eligible release appeared on the first page checked (up to 20 entries). The updater accepts published `vX.Y.Z` and `vX.Y.Z-alpha.N` tags with a strictly higher numeric package version. Both files need their exact release names and GitHub SHA-256 digests. A later alpha of the same numeric version or a successful workflow alone does not trigger a release update. If the tray reports a failed check or download, retry when GitHub is reachable.
 
+The helper uses its own GitHub Releases updater. [Why it uses this updater, and when WinSparkle or Velopack would fit](updater-decision.md).
+
 ## Preview updates from main
 
 Opting into previews allows the watcher to **install updates automatically** when idle. It follows successful pushes to `main` in `qayshp/osaurus-arm64-assist`, using the Windows ARM64 artifact from [Source and evidence checks](https://github.com/qayshp/osaurus-arm64-assist/actions/workflows/checks.yml). A new run can update the same numeric package version. Forks and manually dispatched builds do not supply this channel.
