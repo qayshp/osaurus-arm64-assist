@@ -58,6 +58,8 @@ Check `arithmetic_correct` for the answer and `assist` for the execution route. 
 
 For a request sent through Osaurus, read the authenticated [`/metrics` endpoint](model-sharing.md#check-prompt-prefix-reuse-on-the-laptop) immediately afterward. The same fields appear under `last_request`. Only the latest record is retained, so check the model and make sure the record changed before drawing a conclusion. The optional `self-test --tools` and `--json-object` checks make additional requests. The report's `assist` field describes only the arithmetic request.
 
+For a controlled test on 0.1.10 or later, take an idle snapshot before and after a single request in a quiet session. Require the same `instance_id`, `busy: false` and an increase of exactly one in `inference_sequence`. The counter includes admitted chats and benchmarks, even if they fail. Also require a new matching `last_request` with the expected route and handoff. The counter alone cannot identify the caller.
+
 On a synchronized profile, `osaurus_residency_policy` means Osaurus already holds a model or is keeping one loaded. Even an idle model can trigger this before a new helper worker starts. Wait for Osaurus to unload it, or release it in Osaurus, then retry. **Unload model** in the helper tray releases only the helper's worker. `osaurus_residency_unavailable` means the helper could not confirm Osaurus's model state. [Model routing and settings](model-sharing.md#which-route-actually-runs)
 
 ## Execution choices

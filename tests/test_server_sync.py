@@ -303,6 +303,32 @@ class ServerSyncTests(unittest.TestCase):
         self.assertTrue(self.manager.lock.acquire(timeout=1))
         self.manager.lock.release()
 
+    def test_metrics_count_admitted_requests_including_failures_and_benchmarks(self):
+        self.assertEqual(self.get("/metrics", False)[0], 401)
+        initial = self.get("/v1/metrics")[1]
+        self.assertEqual(initial["instance_id"], "synthetic-shared-instance")
+        self.assertEqual(initial["inference_sequence"], 0)
+        self.assertIs(initial["busy"], False)
+        self.assertEqual(self.post({"model": "missing"})[0].status, 404)
+        self.assertEqual(self.post()[0].status, 200)
+        self.assertTrue(self.manager.lock.acquire(timeout=1))
+        self.manager.lock.release()
+        first = self.get("/metrics")[1]
+        self.assertEqual(first["inference_sequence"], 1)
+        self.assertEqual(first["last_request"]["model"], "shared/Raptor")
+        self.proxy_error = ProxyError(504, "upstream_timeout", "Timeout")
+        self.assertEqual(self.post({"model": "shared/Other"})[0].status, 504)
+        self.assertTrue(self.manager.lock.acquire(timeout=1))
+        self.manager.lock.release()
+        failed = self.get("/metrics")[1]
+        self.assertEqual(failed["last_request"], first["last_request"])
+        self.assertEqual(failed["inference_sequence"], 2)
+        self.manager.benchmark = lambda profile, request: {"summary": {}}
+        self.assertEqual(self.post({"model": "shared/Raptor"}, "/admin/benchmark")[0].status, 200)
+        final = self.get("/metrics")[1]
+        self.assertEqual(final["inference_sequence"], 3)
+        self.assertTrue(final["last_request"]["benchmark"])
+
     def test_proxy_holds_admission_while_health_remains_available(self):
         self.pause = True
         result = []
@@ -312,6 +338,9 @@ class ServerSyncTests(unittest.TestCase):
         self.assertEqual(self.get("/health", False)[0], 200)
         response, raw = self.post()
         self.assertEqual(response.status, 429, raw)
+        snapshot = self.get("/metrics")[1]
+        self.assertIs(snapshot["busy"], True)
+        self.assertEqual(snapshot["inference_sequence"], 1)
         self.release.set()
         caller.join(2)
         self.assertEqual(result, [200])
