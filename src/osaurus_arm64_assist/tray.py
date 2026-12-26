@@ -144,8 +144,9 @@ class TrayIndicator:
     queued changes on its own thread. Explorer may place the icon in overflow.
     """
 
-    def __init__(self, *, icon_id=None):
+    def __init__(self, *, icon_id=None, build_number=None):
         self._guid = _Guid.from_buffer_copy(uuid.UUID(str(icon_id or DEFAULT_ICON_ID)).bytes_le)
+        self._build_number = build_number
         self._lock = threading.Lock()
         self._status, self._advanced = "waiting", False
         self._loaded_model = None
@@ -346,7 +347,10 @@ class TrayIndicator:
                 return
             submenu = None  # The parent menu now owns it.
             api.AppendMenuW(menu, MF_SEPARATOR, 0, None)
-            api.AppendMenuW(menu, MF_GRAYED, 0, f"Version {__version__.replace('&', '&&')}")
+            version_label = f"Version {__version__.replace('&', '&&')}"
+            if self._build_number is not None:
+                version_label += f" · Build {self._build_number}"
+            api.AppendMenuW(menu, MF_GRAYED, 0, version_label)
             update_label = UPDATE_STATUS.get(update_state)
             if preview and update_state == "current":
                 update_label = "Main preview is up to date"

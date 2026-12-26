@@ -579,6 +579,10 @@ class StateAndWatchTests(unittest.TestCase):
             root = Path(folder)
             (root/".osaurus-arm64-assist-install.json").write_text(json.dumps({
                 "product": supervisor.PRODUCT, "root": str(root), "installation_id": OWNER}), encoding="utf-8")
+            (root/"app").mkdir()
+            (root/"app"/"preview-build.json").write_text(json.dumps({
+                "schema_version": 1, "run_number": 51, "run_id": 123, "commit": "a"*40,
+                "version": supervisor.__version__}), encoding="utf-8")
             monitor, controller, mutex = FakeMonitor(sample("absent")), FakeController(), mock.Mock()
             controller.model_ready = False
             indicator = mock.Mock(registered=True)
@@ -598,11 +602,13 @@ class StateAndWatchTests(unittest.TestCase):
                     mock.patch.object(supervisor, "AppMonitor", return_value=monitor), \
                     mock.patch.object(supervisor, "ServerController", return_value=controller), \
                     mock.patch.object(supervisor, "UpdateController", return_value=updater), \
-                    mock.patch("osaurus_arm64_assist.tray.TrayIndicator", return_value=indicator), \
+                    mock.patch("osaurus_arm64_assist.tray.TrayIndicator", return_value=indicator) as create_tray, \
                     mock.patch.object(supervisor.configuration, "load", side_effect=({"auto_start": True}, {"auto_start": False})), \
                     mock.patch.object(supervisor.time, "sleep", side_effect=snapshot):
                 supervisor.watch(root/"config.json")
 
+            create_tray.assert_called_once_with(icon_id=OWNER, build_number=51)
+            self.assertEqual(states[0]["update_channel"], "release")
             updater.step.assert_called_once_with(mock.ANY, None)
             indicator.update_release.assert_called_once_with("available", "0.1.7")
             self.assertEqual((states[0]["app_state"], states[0]["update_version"]), ("absent", "0.1.7"))

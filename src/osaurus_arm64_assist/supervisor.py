@@ -503,7 +503,8 @@ def watch(config_path):
         controller = ServerController(root, installation_id)
         try:
             from .tray import TrayIndicator
-            indicator = TrayIndicator(icon_id=installation_id)
+            indicator = TrayIndicator(icon_id=installation_id,
+                                      build_number=preview_build.number if preview_build else None)
             updater = UpdateController(root)
         except (OSError, RuntimeError) as error:
             print(f"Tray unavailable ({type(error).__name__})")

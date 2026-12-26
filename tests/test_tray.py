@@ -225,6 +225,20 @@ class TrayMenuTests(unittest.TestCase):
                     self.indicator._menu(50, (300, 400))
                 self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Version 9.9.9")
 
+    def test_installed_build_number_is_independent_of_channel_and_offer(self):
+        with mock.patch.object(tray.TrayIndicator, "_run"):
+            indicator = tray.TrayIndicator(build_number=51)
+        self.addCleanup(indicator.close)
+        indicator._api = self.api
+        self.api.TrackPopupMenu.return_value = 0
+        for preview, state, offer in ((True, "preview_waiting", "52"), (False, "available", "9.9.9")):
+            with self.subTest(preview=preview):
+                indicator.update_preview(preview)
+                indicator.update_release(state, offer)
+                self.api.AppendMenuW.reset_mock()
+                indicator._menu(50, (300, 400))
+                self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, f"Version {__version__} · Build 51")
+
     def test_update_menu_queues_the_displayed_version(self):
         self.indicator.update_release("available", "0.1.7")
         self.api.TrackPopupMenu.return_value = tray.INSTALL_UPDATE
@@ -293,10 +307,7 @@ class TrayMenuTests(unittest.TestCase):
 @unittest.skipUnless(os.name == "nt", "Windows-only Win32 popup menu check")
 class TrayWin32MenuTests(unittest.TestCase):
     def setUp(self):
-        with mock.patch.object(tray.TrayIndicator, "_run"):
-            self.indicator = tray.TrayIndicator()
-        self.addCleanup(self.indicator.close)
-        self.api = self.indicator._api = tray._WindowsApi()
+        self.api = tray._WindowsApi()
         self.user32 = ctypes.WinDLL("user32", use_last_error=True)
         self.user32.GetMenuItemCount.restype = ctypes.c_int
         self.user32.GetMenuItemCount.argtypes = [tray.HANDLE]
@@ -316,8 +327,17 @@ class TrayWin32MenuTests(unittest.TestCase):
         return rows
 
     def test_real_popup_menu_shows_disabled_version_row_above_update_controls(self):
-        self.indicator.update("ready", advanced=False)
-        self.indicator.update_release("current", None)
+        for build, suffix in ((None, ""), (51, " · Build 51")):
+            with self.subTest(build=build):
+                self._check_version_row(build, f"Version {__version__}{suffix}")
+
+    def _check_version_row(self, build, expected):
+        with mock.patch.object(tray.TrayIndicator, "_run"):
+            indicator = tray.TrayIndicator(build_number=build)
+        self.addCleanup(indicator.close)
+        indicator._api = self.api
+        indicator.update("ready", advanced=False)
+        indicator.update_release("current", None)
         rows = []
 
         def inspect_menu(menu, flags, x, y, reserved, hwnd, rect):
@@ -325,11 +345,10 @@ class TrayWin32MenuTests(unittest.TestCase):
             return 0
 
         self.api.TrackPopupMenu = inspect_menu
-        self.indicator._menu(None, (300, 400))
+        indicator._menu(None, (300, 400))
 
         self.assertTrue(rows)
         labels = [text for text, _ in rows]
-        expected = f"Version {__version__}"
         self.assertEqual(labels.count(expected), 1)
         index = labels.index(expected)
         self.assertNotEqual(rows[index][1] & (tray.MF_GRAYED | MF_DISABLED), 0)
