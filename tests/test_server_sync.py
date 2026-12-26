@@ -241,7 +241,24 @@ class ServerSyncTests(unittest.TestCase):
                     self.assertEqual(posted[key], value)
         self.assertFalse(self.manager.requests)
         self.assertEqual(self.get("/health", False)[1]["last_reply"],
-                         "Osaurus · request feature unsupported · load time unavailable")
+                         "Osaurus · unsupported feature · try a plain text chat · load time unavailable")
+
+    def test_residency_hints_keep_raw_reason_in_metrics_and_private_errors_out_of_tray(self):
+        for reason, hint in (
+            ("osaurus_residency_policy", "model held · wait for Osaurus to unload it"),
+            ("osaurus_residency_unavailable", "model status unknown · retry later"),
+            ("private error with local paths", "fallback reason unavailable"),
+        ):
+            for stream in (False, True):
+                with self.subTest(reason=reason, stream=stream):
+                    self.manager.native_admission = lambda profile, config: reason
+                    response, raw = self.post({"stream": stream})
+                    self.assertEqual(response.status, 200, raw)
+                    self.assertTrue(self.manager.lock.acquire(timeout=1))
+                    self.manager.lock.release()
+                    self.assertEqual(self.get("/metrics")[1]["last_request"]["fallback_reason"], reason)
+                    self.assertEqual(self.get("/health", False)[1]["last_reply"],
+                                     f"Osaurus · {hint} · load time unavailable")
 
     def test_fixed_manual_profile_keeps_existing_strict_rejection(self):
         self.manager.models[0].update(synced=False, settings_source="fixed")
@@ -261,13 +278,13 @@ class ServerSyncTests(unittest.TestCase):
         self.assertEqual(chunks[-1]["assist"]["actual_mode"], "osaurus-native")
         self.assertTrue(self.closed.is_set())
         self.assertEqual(self.get("/health", False)[1]["last_reply"],
-                         "Osaurus · model compatibility unverified · load time unavailable")
+                         "Osaurus · unverified model · try Raptor Q6_K · load time unavailable")
 
     def test_failed_proxy_does_not_replace_last_reply(self):
         self.assertEqual(self.post({"model": "shared/Other"})[0].status, 200)
         self.assertTrue(self.manager.lock.acquire(timeout=1))
         self.manager.lock.release()
-        expected = "Osaurus · model compatibility unverified · load time unavailable"
+        expected = "Osaurus · unverified model · try Raptor Q6_K · load time unavailable"
         self.assertEqual(self.get("/health")[1]["last_reply"], expected)
 
         self.proxy_error = ProxyError(504, "upstream_timeout", "Synthetic safe timeout.")

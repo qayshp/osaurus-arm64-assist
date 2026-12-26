@@ -31,6 +31,8 @@ On builds with the expanded diagnostics, the Python command below prints one row
 
 Ask for a short sentence under **NPU Hybrid**. On [builds with Last reply](status.md#establish-your-starting-point), open the helper's tray menu. **Hexagon → CPU** means the helper transferred the prompt state to the CPU. **Osaurus** means the source engine handled the request. The model shown as loaded now can differ from the one that answered. On older builds, use [the metrics command](model-sharing.md#check-prompt-prefix-reuse-on-the-laptop) immediately after your request.
 
+Starting with 0.1.10, **Last reply** includes short suggestions for common fallbacks. If you see **model held**, check Osaurus for busy or pinned models. Wait for release or unload them in Osaurus when safe. For **context full**, try a new chat or lower the requested reply length. For **unsupported feature**, compare with a short plain text chat without tools or attachments. The helper leaves the original request and your Osaurus settings intact. Osaurus does not report its load time to the helper.
+
 To test the running helper directly, use the variables above. List its profiles and find the synchronized Raptor entry with `mode` set to `hybrid`. A profile already listed as `osaurus` will delegate.
 
 ```powershell
