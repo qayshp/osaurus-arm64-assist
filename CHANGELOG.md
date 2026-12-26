@@ -2,6 +2,20 @@
 
 Release notes for Osaurus ARM64 Assist. The package version is in `pyproject.toml`.
 
+## 0.1.10
+
+### What changed
+
+- The tray keeps the result of **Unload model** visible when a reply is busy or an unload fails. A new model or a retry clears the old notice.
+- **Last reply** suggests what to try for common fallbacks. The version row also shows the installed build number when available, on either update channel.
+- Settings imports restore the prompt-cache preference. Older backups leave it unchanged. New installations still default to caching off and no queue wait.
+- The acceptance client supports synchronized 8K Raptor profiles and checks fresh per-request evidence through Osaurus. The 2K workflow remains available.
+- Optional installer signing uses the supplied certificate directly and checks the signer and timestamp. Community builds remain unsigned.
+
+### Verification
+
+See the [verification record](docs/status.md) and [Windows ARM64 acceptance issue](https://github.com/qayshp/osaurus-arm64-assist/issues/22). Automated checks use simulated inference. They cannot establish physical acceleration.
+
 ## 0.1.9
 
 ### What changed
