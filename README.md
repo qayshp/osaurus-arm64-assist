@@ -4,7 +4,7 @@
 
 An experimental helper for running **Raptor Hybrid** in Osaurus on Snapdragon Windows laptops. On the Hybrid route, Qualcomm Hexagon processes the prompt and first token, then the CPU continues the reply. Pick **NPU Hybrid** to try it with the Raptor model you already downloaded. Osaurus still manages your chats, downloads and settings.
 
-[Quick start](#quick-start-with-existing-models) · [Which engine answered?](docs/support-and-troubleshooting.md#check-which-engine-answered) · [Builds and next work](docs/status.md) · [Developer setup](CONTRIBUTING.md) · [Agent guide](AGENTS.md)
+[Quick start](#quick-start-with-existing-models) · [Which engine answered?](docs/support-and-troubleshooting.md#check-which-engine-answered) · [Build status](docs/status.md) · [Roadmap](ROADMAP.md) · [Developer setup](CONTRIBUTING.md) · [Agent guide](AGENTS.md)
 
 The [build comparison](docs/status.md#establish-your-starting-point) distinguishes the public installer from newer source features. Reading an installed copy? Open the [full repository](https://github.com/qayshp/osaurus-arm64-assist) for `AGENTS.md`, tests and benchmark files omitted from the installer.
 
