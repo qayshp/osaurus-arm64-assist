@@ -40,9 +40,26 @@ For each routed request, the test recorded companion `/metrics` before and after
 
 Programmatic requests through Osaurus must also use its provider-qualified routing ID. The companion's own API accepts the raw profile ID; Osaurus accepts `<provider-id>/<companion-model-id>`. Obtain the provider ID from the selected model's `owned_by` field or the provider registration, and preserve the complete inner profile ID, including its `osaurus/` prefix. The display name **NPU Hybrid** is not the provider ID.
 
-The historical `tools/hardware_acceptance.py` tool keeps these names separate with `--model` and `--routing-id`. Its direct-companion assertions still target 2048 context; that older command alone does not reproduce this 8K, fresh-metrics recheck.
-
 The initial test used an unqualified ID and received `model_not_found`. Earlier successful Windows tests had already used the provider prefix; correcting the test identifier restored routing. This was a test-harness mistake, not evidence of an application regression. A later answer-only run was extended with the fresh-metrics checks above before being counted as execution acceptance.
+
+## Repeat the route check
+
+The [acceptance client](../tools/hardware_acceptance.py) now supports an 8K replay. It adds an admission counter check that the historical test did not have. To test the verifier offline, run `python -m unittest discover -s tests -p 'test_hardware_acceptance.py' -v` from the checkout. This replays public answers and metrics with simulated server state.
+
+**Live inference requires permission from the device owner.** Use a provisioned Snapdragon, a running 0.1.10 or newer helper and Osaurus with Raptor Q6_K at Auto (8192). Pause other requests. Choose the Hybrid ID from the helper's authenticated `/v1/models` using the [local query example](model-sharing.md#check-prompt-prefix-reuse-on-the-laptop) with `/v1/models` in place of `/metrics`. Get the provider ID from Osaurus as described above. With the default installation and Osaurus loopback port, run this in PowerShell from the checkout.
+
+```powershell
+$config = Join-Path $env:LOCALAPPDATA 'OsaurusArm64Assist/config.json'
+$model = Read-Host 'Complete companion model ID'
+$provider = Read-Host 'Osaurus provider ID'
+$receipt = Join-Path $env:TEMP ("raptor-" + [guid]::NewGuid() + ".json")
+python tools/hardware_acceptance.py --config $config --model $model --context 8192 `
+    --osaurus-url http://127.0.0.1:1337 --routing-id "$provider/$model" --output $receipt
+```
+
+Expect 14 passing cases and exit code zero. The tool checks the advertised profile before inference. It verifies the expected mode, context, no fallback, multiple output tokens and a timed state transfer for Hybrid. For each routed answer it requires a changed matching record, idle boundaries, the same helper instance and exactly one admission. Rerun in a quiet session if these fail. The counter detects extra requests but cannot identify a different caller acting alone on the same profile. Keep receipts private until reviewed. Record the installed versions, model hash and machine details separately.
+
+Omit both routing options for direct checks only. `--quick` limits each path to arithmetic and Unicode streaming. `--context` checks the expected value without changing settings. Its default remains 2048 for fixed aliases. Older servers without admission fields can run the 2K checks with changed-record attribution only. Use the separate [long-context tests](long-context.md) to exercise actual capacity.
 
 ## Separate installed InferSSD recheck
 
