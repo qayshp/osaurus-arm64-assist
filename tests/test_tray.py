@@ -141,13 +141,29 @@ class TrayMenuTests(unittest.TestCase):
     def test_unload_result_replaces_the_pending_label_with_a_notice(self):
         self.indicator.update("model_loaded", advanced=False, loaded_model="Raptor")
         self.indicator.finish_unload("busy")
-        self.indicator.update("ready", advanced=False)
+        self.indicator.update("model_loaded", advanced=False, loaded_model="Raptor")
         self.api.TrackPopupMenu.return_value = 0
 
         self.indicator._menu(50, (300, 400))
 
-        self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Model busy — a reply is running")
+        self.api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Unload skipped — model was busy")
         self.assertFalse(self.indicator._unload_pending)
+
+    def test_retry_or_replaced_worker_clears_the_previous_failure(self):
+        self.indicator.update("model_loaded", advanced=False, loaded_model="Raptor", worker={"pid": 7})
+        self.indicator.finish_unload("failed")
+        self.indicator.update("model_loaded", advanced=False, loaded_model="Raptor", worker={"pid": 8})
+        self.api.TrackPopupMenu.return_value = 0
+        self.indicator._menu(50, (300, 400))
+        self.assertNotIn("Unload failed — see the helper log", [c.args[3] for c in self.api.AppendMenuW.call_args_list])
+
+        self.indicator.finish_unload("busy")
+        self.api.TrackPopupMenu.return_value = tray.UNLOAD_MODEL
+        self.indicator._menu(50, (300, 400))
+        self.api.AppendMenuW.reset_mock()
+        self.api.TrackPopupMenu.return_value = 0
+        self.indicator._menu(50, (300, 400))
+        self.assertNotIn("Unload skipped — model was busy", [c.args[3] for c in self.api.AppendMenuW.call_args_list])
 
     def test_unknown_unload_failure_names_the_log(self):
         self.indicator.update("ready", advanced=False)

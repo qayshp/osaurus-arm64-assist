@@ -50,7 +50,7 @@ UPDATE_STATUS = {
 UPDATE_BUSY = {"checking", "downloading", "launching"}
 UNLOAD_NOTICES = {
     "unloaded": "Model unloaded",
-    "busy": "Model busy — a reply is running",
+    "busy": "Unload skipped — model was busy",
     "failed": "Unload failed — see the helper log",
     "not_loaded": None,
 }
@@ -179,17 +179,18 @@ class TrayIndicator:
             self._memory_floor_bytes = memory_floor_bytes if type(memory_floor_bytes) is int and memory_floor_bytes > 0 else None
             low = low_memory(memory, self._memory_floor_bytes)
             changed = (status, advanced, low) != (self._status, self._advanced, self._low_memory)
+            worker = worker if isinstance(worker, dict) else None
+            if (status != self._status or loaded_model != self._loaded_model
+                    or (worker or {}).get("pid") != (self._worker or {}).get("pid")):
+                self._unload_notice = None
             self._status, self._advanced = status, advanced
             self._low_memory, self._busy = low, busy is True
             self._loaded_model = loaded_model
             self._last_reply = last_reply
             self._memory = memory if isinstance(memory, dict) else None
-            self._worker = worker if isinstance(worker, dict) else None
+            self._worker = worker
             if status != "model_loaded":
                 self._unload_pending = False
-            else:
-                # A newly loaded model makes an old unload notice stale.
-                self._unload_notice = None
             if not self._closed and self._window and (changed or not self._registered):
                 self._api.PostMessageW(self._window, UPDATE_ICON, 0, 0)
 
@@ -304,7 +305,7 @@ class TrayIndicator:
             memory, worker = self._memory, self._worker
             model_loaded = self._status == "model_loaded"
             unload_pending = self._unload_pending
-            unload_notice = None if model_loaded else self._unload_notice
+            unload_notice = self._unload_notice
             low, busy = self._low_memory, self._busy
             update_state, update_version, preview = self._update_state, self._update_version, self._preview
         api = self._api
@@ -378,6 +379,7 @@ class TrayIndicator:
                 elif action == UNLOAD_MODEL:
                     self._unload_requested = True
                     self._unload_pending = True
+                    self._unload_notice = None
                 elif action == QUIT_HELPER:
                     self._quit_requested = True
                 elif action == CHECK_UPDATE and update_state not in UPDATE_BUSY:
