@@ -4,7 +4,7 @@
 
 An experimental helper for running **Raptor Hybrid** in Osaurus on Snapdragon Windows laptops. On the Hybrid route, Qualcomm Hexagon processes the prompt and first token, then the CPU continues the reply. Pick **NPU Hybrid** to try it with the Raptor model you already downloaded. Osaurus still manages your chats, downloads and settings.
 
-[Quick start](#quick-start-with-existing-models) · [Which engine answered?](docs/support-and-troubleshooting.md#check-which-engine-answered) · [Builds and next work](docs/status.md) · [Developer setup](CONTRIBUTING.md) · [Agent guide](AGENTS.md)
+[Quick start](#quick-start-with-existing-models) · [Which engine answered?](docs/support-and-troubleshooting.md#check-which-engine-answered) · [Build status](docs/status.md) · [Roadmap](ROADMAP.md) · [Developer setup](CONTRIBUTING.md) · [Agent guide](AGENTS.md)
 
 The [build comparison](docs/status.md#establish-your-starting-point) distinguishes the public installer from newer source features. Reading an installed copy? Open the [full repository](https://github.com/qayshp/osaurus-arm64-assist) for `AGENTS.md`, tests and benchmark files omitted from the installer.
 
@@ -35,7 +35,7 @@ The helper reads your existing model file and follows supported settings from Os
 ## Use, update, or remove the helper
 
 - **Start and stop.** The watcher follows Osaurus. Right-click **NPU Hybrid → Quit Helper** to release its model memory and stop the helper. Osaurus stays open. On 0.1.7 or later, open **Osaurus ARM64 Assist** in Windows Start to resume. See [older versions and preview tray controls](docs/automatic-lifecycle.md#tray-status-and-advanced-models) for details.
-- **Update.** The helper checks for published releases by default. On 0.1.9 or later, the tray menu shows the installed version above **Check for updates**. Right-click **NPU Hybrid → Check for updates**, then choose **Install update** if offered and confirm in setup. To follow successful builds of `main` on a test laptop, enable [preview updates](docs/releases.md#preview-updates-from-main).
+- **Update.** The helper checks for published releases by default. The tray shows the installed version from 0.1.9 onward and the installed build number when available from 0.1.10 onward. Right-click **NPU Hybrid → Check for updates**, then choose **Install update** if offered and confirm in setup. To follow successful builds of `main` on a test laptop, enable [preview updates](docs/releases.md#preview-updates-from-main).
 - **Uninstall.** In Osaurus, switch any agent or default that uses **NPU Hybrid** to another model. On 0.1.7 or later, use **Settings → Apps → Installed apps → Osaurus ARM64 Assist → Uninstall**. For 0.1.6 or a configuration backup, use the installed uninstall script below. Existing chats and downloaded model files stay in Osaurus.
 
 <details>

@@ -503,7 +503,8 @@ def watch(config_path):
         controller = ServerController(root, installation_id)
         try:
             from .tray import TrayIndicator
-            indicator = TrayIndicator(icon_id=installation_id)
+            indicator = TrayIndicator(icon_id=installation_id,
+                                      build_number=preview_build.number if preview_build else None)
             updater = UpdateController(root)
         except (OSError, RuntimeError) as error:
             print(f"Tray unavailable ({type(error).__name__})")
@@ -560,18 +561,18 @@ def watch(config_path):
             except Exception:
                 update = {"status": "error", "app_state": "unknown", "app_pids": [],
                           "last_error": "supervision_failed"}
+            unload_result = None
             if indicator and indicator.take_unload_request() is True:
                 try:
                     if update["status"] == "running" and controller.model_ready:
-                        result = controller.unload(config)
-                        if result != "unloaded":
-                            print(f"Tray unload {result}")
+                        unload_result = controller.unload(config)
+                        if unload_result != "unloaded":
+                            print(f"Tray unload {unload_result}")
+                    else:
+                        unload_result = "not_loaded"
                 except Exception as error:
-                    result = type(error).__name__
-                    print(f"Tray unload failed ({result})")
-                else:
-                    result = "not_loaded"
-                indicator.finish_unload(result)
+                    unload_result = "failed"
+                    print(f"Tray unload failed ({type(error).__name__})")
             if indicator:
                 update_indicator(indicator, update["status"], controller.model_ready, advanced, controller.last_reply,
                                  loaded_model=controller.loaded_model,
@@ -579,6 +580,9 @@ def watch(config_path):
                                  worker=getattr(controller, "worker", None),
                                  memory_floor_bytes=config.get("memory_floor_mib", 512) * 1024 ** 2,
                                  busy=getattr(controller, "busy", False))
+                if unload_result is not None:
+                    # Attach the notice to the model state after the attempt.
+                    indicator.finish_unload(unload_result)
             update.update(show_experimental_models=advanced, tray_registered=bool(indicator and indicator.registered))
             if updater:
                 update.update(update_status=updater.state, update_version=updater.version,

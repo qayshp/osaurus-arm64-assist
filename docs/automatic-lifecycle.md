@@ -40,11 +40,13 @@ The menu also shows **Model memory** for the helper's model process and **Free R
 
 If free RAM falls below `memory_floor_mib`, the menu shows **Low memory — free …** and the tooltip adds **· low memory**. This warning uses free physical RAM. The load and guard checks still use system commit.
 
-After an unload, the menu shows the result for a moment: **Model unloaded**, **Model busy — a reply is running**, or **Unload failed — see the helper log**. A busy result keeps the model loaded. Loading a model again hides the old notice.
+Starting in 0.1.10, reopen the menu after choosing **Unload model** to see **Model unloaded**, **Unload skipped — model was busy**, or **Unload failed — see the helper log**. A busy result leaves the model loaded. Wait for the reply to finish and try again. The notice clears on another attempt or a change of model, worker or helper state. In 0.1.8 and 0.1.9 the notice can be missing.
 
 **Last reply** shows the engine used, model load time and any fallback reason. It can remain visible after unload. When the helper delegates a request, Osaurus handles its own loading and the load time is unavailable. [Check which engine answered](support-and-troubleshooting.md#check-which-engine-answered).
 
-On 0.1.9 or later, the tray menu shows the installed helper version above **Check for updates**. The tray follows published releases by default. **Advanced → Follow main previews** opts this Windows installation into checked builds from GitHub Actions. [Preview setup and update timing](releases.md#preview-updates-from-main)
+On 0.1.9 or later, the tray menu shows the installed helper version above **Check for updates**. Starting in 0.1.10, the same row includes the installed build number when the installer supplied a build manifest. Switching update channels does not change this number.
+
+The tray follows published releases by default. **Advanced → Follow main previews** opts this Windows installation into checked builds from GitHub Actions. [Preview setup and update timing](releases.md#preview-updates-from-main)
 
 If the desired model is missing, make sure its download has finished and reopen the picker. Osaurus can show an older list for about a minute. Osaurus for Windows 1.0.5 also paused provider retries for about 30 seconds after some lookup failures, including after a forced helper stop. The helper retries discovery while Osaurus catches up.
 

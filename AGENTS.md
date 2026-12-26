@@ -4,7 +4,7 @@ This community helper exposes a local OpenAI-compatible provider to Osaurus for 
 
 ## Start here
 
-1. Read [status and next work](docs/status.md). Check the actual branch, changes, upstream head and relevant open work before using the dated checkpoint.
+1. Read [status and next work](docs/status.md). Check the actual branch, changes, upstream head and relevant open work before using the dated checkpoint. Consult the [roadmap](ROADMAP.md) for direction and update it when agreed priorities change.
 2. Use [CONTRIBUTING](CONTRIBUTING.md) for the source map, isolated setup, checks and evidence rules. Follow the link for your task. The [README](README.md) is the user and installation guide.
 3. Work from a checkout, separate from a running installation. Preserve existing changes. Do not run setup, upgrade or uninstall as a test shortcut.
 

@@ -579,6 +579,10 @@ class StateAndWatchTests(unittest.TestCase):
             root = Path(folder)
             (root/".osaurus-arm64-assist-install.json").write_text(json.dumps({
                 "product": supervisor.PRODUCT, "root": str(root), "installation_id": OWNER}), encoding="utf-8")
+            (root/"app").mkdir()
+            (root/"app"/"preview-build.json").write_text(json.dumps({
+                "schema_version": 1, "run_number": 51, "run_id": 123, "commit": "a"*40,
+                "version": supervisor.__version__}), encoding="utf-8")
             monitor, controller, mutex = FakeMonitor(sample("absent")), FakeController(), mock.Mock()
             controller.model_ready = False
             indicator = mock.Mock(registered=True)
@@ -598,28 +602,47 @@ class StateAndWatchTests(unittest.TestCase):
                     mock.patch.object(supervisor, "AppMonitor", return_value=monitor), \
                     mock.patch.object(supervisor, "ServerController", return_value=controller), \
                     mock.patch.object(supervisor, "UpdateController", return_value=updater), \
-                    mock.patch("osaurus_arm64_assist.tray.TrayIndicator", return_value=indicator), \
+                    mock.patch("osaurus_arm64_assist.tray.TrayIndicator", return_value=indicator) as create_tray, \
                     mock.patch.object(supervisor.configuration, "load", side_effect=({"auto_start": True}, {"auto_start": False})), \
                     mock.patch.object(supervisor.time, "sleep", side_effect=snapshot):
                 supervisor.watch(root/"config.json")
 
+            create_tray.assert_called_once_with(icon_id=OWNER, build_number=51)
+            self.assertEqual(states[0]["update_channel"], "release")
             updater.step.assert_called_once_with(mock.ANY, None)
             indicator.update_release.assert_called_once_with("available", "0.1.7")
             self.assertEqual((states[0]["app_state"], states[0]["update_version"]), ("absent", "0.1.7"))
             self.assertEqual(controller.start_count, 0)
 
-    def test_watch_unload_request_clears_the_pending_label(self):
+    def test_watch_shows_unload_outcome_after_the_next_poll(self):
+        for response, notice in (
+            ((200, {"status": "unloaded"}), "Model unloaded"),
+            ((409, {}), "Unload skipped — model was busy"),
+            ((500, {}), "Unload failed — see the helper log"),
+            (OSError(), "Unload failed — see the helper log"),
+            (None, "NPU Hybrid — Ready · no model loaded"),
+        ):
+            with self.subTest(response=response):
+                self._check_unload_menu(response, notice)
+
+    def _check_unload_menu(self, response, notice):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root/".osaurus-arm64-assist-install.json").write_text(json.dumps({
                 "product": supervisor.PRODUCT, "root": str(root), "installation_id": OWNER}), encoding="utf-8")
-            monitor, controller = FakeMonitor(sample()), FakeController(running=True)
+            monitor = FakeMonitor(sample())
+            (root/"logs").mkdir()
+            controller = supervisor.ServerController(root, OWNER)
+            controller.running = mock.Mock(return_value=True)
+            controller.refresh_discovery = mock.Mock()
+            controller.stop = mock.Mock()
+            controller.origin = ORIGIN
             controller.model_ready = True
             controller.loaded_model = "Raptor"
             controller.memory = {"available_physical_bytes": 8 * 1024 ** 3,
                                  "available_commit_bytes": 12 * 1024 ** 3}
             controller.worker = {"pid": 7, "working_set_bytes": 4 * 1024 ** 3}
-            controller.unload = mock.Mock(return_value="busy")
+            controller._post_status = mock.Mock(side_effect=[response])
             mutex = mock.Mock()
             with mock.patch.object(tray.TrayIndicator, "_run"):
                 indicator = tray.TrayIndicator(icon_id=OWNER)
@@ -635,6 +658,10 @@ class StateAndWatchTests(unittest.TestCase):
             indicator._menu(50, (300, 400))
             indicator._api.AppendMenuW.assert_any_call(100, tray.MF_GRAYED, 0, "Unloading model…")
 
+            if response is None:
+                # Idle unload won the race between the menu click and the next poll.
+                controller.model_ready = False
+                controller.loaded_model = None
             fake_os = SimpleNamespace(name="nt", path=os.path, devnull=os.devnull)
             with mock.patch.object(supervisor, "os", fake_os), \
                     mock.patch.object(supervisor, "own_identity", return_value={"pid": 123, "creation_filetime": 456, "session_id": 1}), \
@@ -644,17 +671,22 @@ class StateAndWatchTests(unittest.TestCase):
                     mock.patch.object(supervisor, "UpdateController", return_value=None), \
                     mock.patch("osaurus_arm64_assist.tray.TrayIndicator", return_value=indicator), \
                     mock.patch.object(supervisor.configuration, "load", side_effect=(
-                        {"auto_start": True}, {"auto_start": False})), \
+                        CONFIG, CONFIG, {"auto_start": False})), \
                     mock.patch.object(supervisor.time, "sleep"):
                 supervisor.watch(root/"config.json")
 
-            controller.unload.assert_called_once_with({"auto_start": True})
+            if response is None:
+                controller._post_status.assert_not_called()
+            else:
+                controller._post_status.assert_called_once_with(ORIGIN, "/admin/unload", CONFIG["api_key"], {})
             self.assertFalse(indicator._unload_pending)
+            indicator._api.AppendMenuW.reset_mock()
             indicator._api.TrackPopupMenu.return_value = 0
             indicator._menu(50, (300, 400))
             labels = [call.args[3] for call in indicator._api.AppendMenuW.call_args_list if len(call.args) > 3]
-            self.assertIn("Unload model", labels)
-            self.assertEqual(labels.count("Unloading model…"), 1)
+            self.assertIn(notice, labels)
+            self.assertNotIn("Unloading model…", labels)
+            self.assertEqual("Unload model" in labels, response is not None and notice != "Model unloaded")
 
     def test_disabled_configuration_closes_watcher_resources_without_sampling_or_starting(self):
         with tempfile.TemporaryDirectory() as folder:

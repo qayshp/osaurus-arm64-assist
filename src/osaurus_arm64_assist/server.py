@@ -19,14 +19,14 @@ from .protocol import normalize_request
 REPLY_ROUTES = {"cpu": "CPU", "npu": "Hexagon", "hybrid": "Hybrid", "cpu-experts": "Hexagon + CPU experts",
                 "gpu": "Adreno", "gpu-experts": "Adreno + CPU experts", "osaurus-native": "Osaurus"}
 REPLY_FALLBACKS = {
-    "osaurus_residency_policy": "Osaurus already holds a model",
-    "osaurus_residency_unavailable": "could not check loaded models",
-    "prompt_exceeds_assist_context": "prompt and reply exceed helper context",
-    "requested_output_exceeds_assist_context": "reply limit exceeds helper context",
-    "unsupported_request_features": "request feature unsupported",
-    "thinking_not_supported": "thinking mode requested",
-    "context_outside_validated_range": "context outside tested range",
-    "native_compatibility_unverified": "model compatibility unverified",
+    "osaurus_residency_policy": "model held · wait for Osaurus to unload it",
+    "osaurus_residency_unavailable": "model status unknown · retry later",
+    "prompt_exceeds_assist_context": "context full · shorten chat or reply",
+    "requested_output_exceeds_assist_context": "reply too long · lower the token limit",
+    "unsupported_request_features": "unsupported feature · try a plain text chat",
+    "thinking_not_supported": "thinking requested · turn off thinking for Hybrid",
+    "context_outside_validated_range": "untested context size · try Auto",
+    "native_compatibility_unverified": "unverified model · try Raptor Q6_K",
     "native_strategy_unverified": "compute mode unverified for this model",
     "non_chat_model": "model is not a chat model",
     "embedded_template_missing": "chat template missing",
@@ -139,6 +139,7 @@ class AssistServer(ThreadingHTTPServer):
     def __init__(self, address, manager, instance_id=None):
         self.manager = manager
         self.instance_id = instance_id or str(uuid.uuid4())
+        self.inference_sequence = 0  # Advanced only under the single inference lock.
         self.catalog_visible = True
         self.last_reply = None
         self.update_token, self.update_deadline = None, 0
@@ -271,7 +272,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {"model_sync": sync_snapshot(manager), "models": [public_profile(model)
                     for model in config["models"] if model.get("enabled", True)]})
             elif path in ("/metrics", "/v1/metrics"):
-                self.send_json(200, {"last_request": manager.last_metrics, "active_model": manager.active_profile})
+                # A metrics read must never take the slot from an incoming chat.
+                # Treat a concurrent admission as busy even if it already finished.
+                sequence = self.server.inference_sequence
+                last, active = manager.last_metrics, manager.active_profile
+                busy = manager.lock.locked() or sequence != self.server.inference_sequence
+                self.send_json(200, {"last_request": last, "active_model": active,
+                    "instance_id": self.server.instance_id, "inference_sequence": sequence, "busy": busy})
             else:
                 self.error(404, "Unknown endpoint")
         except PermissionError:
@@ -349,6 +356,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.error(429, "One model request is already running; retry after it completes", "rate_limit_error"); return
                 if self.server.update_reserved():
                     self.error(503, "The helper is applying a preview update. Retry shortly."); return
+                self.server.inference_sequence += 1
                 api_started = time.perf_counter()
                 report = manager.benchmark(profile, request)
                 report["api_seconds"] = time.perf_counter()-api_started
@@ -382,6 +390,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.error(429, "One model request is already running; retry after it completes", "rate_limit_error"); return
             if self.server.update_reserved():
                 self.error(503, "The helper is applying a preview update. Retry shortly."); return
+            self.server.inference_sequence += 1
             api_started = time.perf_counter()
             if not proxy and hasattr(manager, "native_admission"):
                 residency_reason = manager.native_admission(profile, config)

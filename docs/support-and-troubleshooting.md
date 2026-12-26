@@ -31,6 +31,8 @@ On builds with the expanded diagnostics, the Python command below prints one row
 
 Ask for a short sentence under **NPU Hybrid**. On [builds with Last reply](status.md#establish-your-starting-point), open the helper's tray menu. **Hexagon → CPU** means the helper transferred the prompt state to the CPU. **Osaurus** means the source engine handled the request. The model shown as loaded now can differ from the one that answered. On older builds, use [the metrics command](model-sharing.md#check-prompt-prefix-reuse-on-the-laptop) immediately after your request.
 
+Starting with 0.1.10, **Last reply** includes short suggestions for common fallbacks. If you see **model held**, check Osaurus for busy or pinned models. Wait for release or unload them in Osaurus when safe. For **context full**, try a new chat or lower the requested reply length. For **unsupported feature**, compare with a short plain text chat without tools or attachments. The helper leaves the original request and your Osaurus settings intact. Osaurus does not report its load time to the helper.
+
 To test the running helper directly, use the variables above. List its profiles and find the synchronized Raptor entry with `mode` set to `hybrid`. A profile already listed as `osaurus` will delegate.
 
 ```powershell
@@ -55,6 +57,8 @@ Check `arithmetic_correct` for the answer and `assist` for the execution route. 
 | `actual_mode: cpu` | The helper used its CPU worker. Check `requested_mode` and `fallback_reason` for an explicit fallback. |
 
 For a request sent through Osaurus, read the authenticated [`/metrics` endpoint](model-sharing.md#check-prompt-prefix-reuse-on-the-laptop) immediately afterward. The same fields appear under `last_request`. Only the latest record is retained, so check the model and make sure the record changed before drawing a conclusion. The optional `self-test --tools` and `--json-object` checks make additional requests. The report's `assist` field describes only the arithmetic request.
+
+For a controlled test on 0.1.10 or later, take an idle snapshot before and after a single request in a quiet session. Require the same `instance_id`, `busy: false` and an increase of exactly one in `inference_sequence`. The counter includes admitted chats and benchmarks, even if they fail. Also require a new matching `last_request` with the expected route and handoff. The counter alone cannot identify the caller.
 
 On a synchronized profile, `osaurus_residency_policy` means Osaurus already holds a model or is keeping one loaded. Even an idle model can trigger this before a new helper worker starts. Wait for Osaurus to unload it, or release it in Osaurus, then retry. **Unload model** in the helper tray releases only the helper's worker. `osaurus_residency_unavailable` means the helper could not confirm Osaurus's model state. [Model routing and settings](model-sharing.md#which-route-actually-runs)
 

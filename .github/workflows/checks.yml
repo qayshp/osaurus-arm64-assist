@@ -70,6 +70,9 @@ jobs:
       - name: Exercise isolated provider label migration
         shell: pwsh
         run: .\scripts\Test-ProviderNaming.ps1
+      - name: Check installer signing with simulated certificates
+        shell: pwsh
+        run: .\packaging\Test-InstallerSigning.ps1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'

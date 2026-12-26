@@ -84,7 +84,7 @@ This command creates an unsigned executable in `dist/release`. It does not gener
 
 ### Sign a build
 
-Signing is optional. Add one signing option to sign the built executable and the installer. The script uses `signtool.exe` from PATH, or from the Windows SDK under `C:\Program Files (x86)\Windows Kits\10\bin`. It stops when `signtool.exe` or the certificate is missing, or when a signature is not valid after signing.
+Signing is optional. Starting with 0.1.10, the build validates the preview identity (if supplied) and the ARM64 executable before opening the signing certificate. It [signs the staged executable](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/set-authenticodesignature) once with SHA-256. [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool) adds an RFC 3161 timestamp from DigiCert using SHA-256. Install the Windows SDK or make `signtool.exe` available on PATH. The build copies the result to the output directory only after verifying the signature, signer and timestamp.
 
 Pass the thumbprint of a certificate that is installed with its private key:
 
@@ -92,7 +92,7 @@ Pass the thumbprint of a certificate that is installed with its private key:
 .\packaging\Build-Installer.ps1 -CertificateThumbprint '0123456789ABCDEF0123456789ABCDEF01234567'
 ```
 
-Or pass a PFX file. Put its password in the `OSAURUS_ASSIST_PFX_PASSWORD` environment variable first. The script imports the file into `Cert:\CurrentUser\My` for the build and removes it after.
+Or pass a PFX file with the password in `OSAURUS_ASSIST_PFX_PASSWORD`. The script temporarily hides this variable from Git, .NET and SignTool subprocesses. It loads the PFX directly and disposes the certificate handle even on failure. It never imports or deletes a certificate in the personal store, including when the same thumbprint is already installed.
 
 ```powershell
 try {
@@ -103,7 +103,9 @@ try {
 }
 ```
 
-Do not pass either signing option together, and do not put the PFX password in the script or on the command line. Signing uses SHA-256 and the DigiCert timestamp service, so the build needs network access.
+Use exactly one option when signing. Keep passwords out of scripts and command lines. The timestamp service needs network access.
+
+Run `pwsh -NoProfile -File .\packaging\Test-InstallerSigning.ps1` to exercise validation, failures and cleanup with simulated certificates. This offline check cannot establish that a real signing key, trust chain or timestamp service works.
 
 Check a signature by hand:
 
