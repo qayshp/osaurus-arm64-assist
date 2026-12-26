@@ -266,6 +266,39 @@ class CommandLineTests(unittest.TestCase):
                 self.assertEqual(config.load(target)["api_key"], key)
 
 
+    def test_settings_round_trip_includes_cache_and_queue_in_both_directions(self):
+        backup = self.root / "backup.json"
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                value = config.load(self.settings)
+                value.update(prompt_cache=enabled, queue_seconds=7, memory_floor_mib=768)
+                config.atomic_json(self.settings, value)
+                self.run_cli(["config", "export", "--config", str(self.settings), "--output", str(backup)])
+                destination = config.new_config(self.root / "new-runtime")
+                destination["prompt_cache"] = not enabled
+                config.atomic_json(self.settings, destination)
+                self.run_cli(["config", "import", "--config", str(self.settings), "--input", str(backup)])
+                restored = config.load(self.settings)
+                self.assertIs(restored["prompt_cache"], enabled)
+                self.assertEqual(restored["queue_seconds"], 7)
+                self.assertEqual(restored["memory_floor_mib"], 768)
+                for key in ("api_key", "runtime_dir", "host"):
+                    self.assertEqual(restored[key], destination[key])
+
+    def test_import_missing_or_invalid_prompt_cache(self):
+        value = config.load(self.settings)
+        value["prompt_cache"] = True
+        config.atomic_json(self.settings, value)
+        backup = self.root / "backup.json"
+        args = ["config", "import", "--config", str(self.settings), "--input", str(backup)]
+        config.atomic_json(backup, {"queue_seconds": 3})
+        self.run_cli(args)
+        self.assertIs(config.load(self.settings)["prompt_cache"], True)
+        before = self.settings.read_bytes()
+        config.atomic_json(backup, {"prompt_cache": "false", "queue_seconds": 12})
+        self.run_cli(args, expected=2)
+        self.assertEqual(self.settings.read_bytes(), before)
+
     def test_prompt_cache_switch_defaults_to_off_and_needs_a_boolean(self):
         value = config.new_config(self.runtime)
         self.assertIs(config.validate(value)["prompt_cache"], False)

@@ -191,7 +191,10 @@ def main(argv=None):
             else:
                 backup=json.loads(args.input.read_text(encoding="utf-8-sig"))
                 if not isinstance(backup,dict): raise ValueError("Backup must be an object")
-                for name in ("models","models_source","idle_source","idle_seconds","osaurus_url","auto_start","memory_floor_mib","queue_seconds","port","origins"):
+                # Copy only portable preferences present in this backup. An older
+                # export must not reset newer settings or installation identity.
+                for name in ("models", "models_source", "idle_source", "idle_seconds", "osaurus_url",
+                             "auto_start", "memory_floor_mib", "queue_seconds", "prompt_cache", "port", "origins"):
                     if name in backup: config[name]=backup[name]
                 settings.validate(config); config.pop("_config_directory",None)
                 settings.atomic_json(args.config,config)
