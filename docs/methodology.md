@@ -100,6 +100,8 @@ First text was available at 815.260 ms, already included in that total. The stat
 
 ## Comparability limits
 
+The original Ornith Q4 CPU pilot at microbatch 128 was stopped while investigating repeated expert reads and paging. A bounded 512 trial preceded the matched CPU and assisted runs at microbatch 512. The pilot and trial are excluded from the timing table. They cannot establish a speedup caused by changing microbatch size.
+
 The November 15 Q4 and Raptor native comparisons use the same matched native runtime and explicit settings within each model. Q4 disables CPU repacking to fit the mapped large model; Raptor enables it. Q2 uses the matching GenieX model wrapper with different loading defaults and a requested temperature-zero configuration, which is not silently treated as equivalent to the later direct greedy sampler.
 
 Earlier HTTP summaries deliberately followed extraction on the same thread and reused 707 cached tokens in Raptor and 601 in Q4. The new summaries clear context. Those are different workload timings. Earlier Q4 also used Osaurus's b12359 native engine. Cross-table ratios cannot isolate quantization or processor alone.

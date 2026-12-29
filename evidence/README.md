@@ -2,6 +2,8 @@
 
 These sanitized records cover one Windows ARM64 Surface Laptop 7. The original benchmarks and early companion checks ran on November 14–15, 2026. The later compatibility checks below used different versions and workloads. Keep each phase separate when interpreting the results.
 
+For measurements from other builds and engines see [standalone Windows records](#standalone-windows-records).
+
 - On November 18, companion 0.1.4 passed seven Raptor checks directly and the same seven through [Osaurus for Windows 1.0.4.0](osaurus-1.0.4-revalidation.json) at Auto 8K. The same record includes separate InferSSD build 266 checks, including a failed Ornith Q4 load.
 - On November 19, [InferSSD 0.1.5 build 294](inferssd-0.1.5-windows-arm64.json) answered two Ornith Q4 prompts using CPU and SSD reads after a memory-reserve stop on the first attempt. The small-model Vulkan control still produced garbled text. [Version details and limits](../docs/osaurus-1.0.4-compatibility.md)
 
@@ -54,3 +56,19 @@ All favorable and unfavorable modes were retained in the summaries. Failed/memor
 For interpretation, read [benchmarks](../docs/benchmarks.md) and [methodology](../docs/methodology.md). Do not combine the older cached summaries with the newer fresh-context summaries or attribute Q4/Q2 ratios solely to quantization. Different wrappers, loading policies, sampling/default behavior and token-count conventions are recorded as limits.
 
 New community measurements should include their own model/runtime hashes, hardware, settings, every tested mode, loading/first-use time, warm-up/repeat counts, token counts, complete response times, memory and failures. Do not upload real user prompts, local app configurations or unsanitized logs. CI can check structure and integrity; it cannot execute this NPU on an ordinary hosted x64 runner.
+
+## Standalone Windows records
+
+These are field selections from existing local summaries and logs, separate from the 127 companion research timing rows. File dates are host-local modification dates. Missing fields are unknown. See [historical drivers and recovery notes](../experiments/README.md) and [engine comparisons, prompts and original reports](../docs/standalone-experiments.md).
+
+| Projection | Interpretation |
+|---|---|
+| [PR 29052 controls](llama-pr-29052-qwen.csv) | llama.cpp build 11036, `38abb0d8b`, Qwen3-0.6B Q4_0. Each row describes prompt processing or generation separately. `ts` is tokens/s, `ns` elapsed nanoseconds. Three repeats for pilot, five for final and clean-session. The CPU runs used no device offload. |
+| [PR HTTP probes](llama-pr-29052-http.json) | Same build family, pre/post-update checks. Startup through health, arithmetic HTTP duration, client stream timings for a different prompt and engine timings for non-streamed requests. No successful HTP request on this build. |
+| [InferSSD under Prism](inferssd-0.1.4-windows-prism.json) | 0.1.4 launcher failure and CPU/Vulkan controls. Zero-based prompt indexes. The first CPU invoice reused three tokens. Compare with the [0.1.5 follow-up](inferssd-0.1.5-windows-arm64.json). |
+| [BigMoeOnEdge attempts](bigmoeonedge-windows-arm64.csv) | One row per process receipt from 0.46.1 through 0.53.0. Versions come from the test series, checked against CSV engine headers where present. IDs are local to this table. |
+| [Standalone checks](standalone-checks.json) | GenieX, BigMoeOnEdge HTTP and an isolated Windows registration check. These are separate from helper acceptance. |
+
+For BigMoeOnEdge, `auto` and `options` record the planner switch when known and the additional trial settings. The empty string after `--prefill-device` was intentional. `header_*` fields are startup settings, while `cache_budget_MiB` is the engine's summary budget after fitting. `wall_s` and `first_visible_s` start at process launch. `load_s`, `prefill_s`, device tokens and decode speed come from the token CSV summary. Do not add these overlapping clocks. A negative cache hit rate means unavailable. Memory lows and peaks are sampled in MiB.
+
+`token_rows` counts numeric rows, including partial output with no summary. Zero means an empty token trace, blank means no trace. A guard stop is an external interruption. Compare only matched completed runs, keeping historical guard-off and Defender-off diagnostics separate. Never disable protection to reproduce these records.

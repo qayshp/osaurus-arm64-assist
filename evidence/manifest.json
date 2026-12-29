@@ -3,13 +3,18 @@
   "files": [
     {
       "name": "README.md",
-      "sha256": "b59691c1ab3e61b7b1d9c48bc61bfcddda4cd7c81424c5ac4f2a85e262effe6f",
-      "bytes": 9005
+      "sha256": "49a5260f2de5bd4a13811f96f64db530fd80ad4f7dd331898be57a5e4caccbf9",
+      "bytes": 11658
     },
     {
       "name": "automatic-lifecycle-live.json",
       "sha256": "d255c7c5f5982932603ba6098c44b30ed44b843c48eafd46c40514f0221a00bd",
       "bytes": 1150
+    },
+    {
+      "name": "bigmoeonedge-windows-arm64.csv",
+      "sha256": "dac3bb2d050ad2dbd60dd1958c22ffa62b419ae0b6c0af3cbc20d5f1c016b6c4",
+      "bytes": 7142
     },
     {
       "name": "check_public_evidence.py",
@@ -122,9 +127,24 @@
       "bytes": 1680
     },
     {
+      "name": "inferssd-0.1.4-windows-prism.json",
+      "sha256": "9b8272f2c701535e36c0a981b608003cffa2c80a54045ae72b6312eba616a22f",
+      "bytes": 8314
+    },
+    {
       "name": "inferssd-0.1.5-windows-arm64.json",
       "sha256": "cd83892f4f41d2dc4153fa0490b6522ab23184898ce3ecd3ba2536a24fe822d3",
       "bytes": 11452
+    },
+    {
+      "name": "llama-pr-29052-http.json",
+      "sha256": "cc6611ce2e1f098128e2e7962ffec50d5e7d4bf6552e796eb996781359049a1b",
+      "bytes": 3854
+    },
+    {
+      "name": "llama-pr-29052-qwen.csv",
+      "sha256": "c43febceca06d03372dc890443926c3287be8f92640ab61deee367e78f18ac60",
+      "bytes": 5952
     },
     {
       "name": "load-observations.json",
@@ -255,6 +275,11 @@
       "name": "stage-timings.csv",
       "sha256": "e8950eb1883e7ebed4944303c1a1742f0520079c585c057378e98eb764d0908e",
       "bytes": 24610
+    },
+    {
+      "name": "standalone-checks.json",
+      "sha256": "6c6505b056fd40139d4f25070d89e7bdfdcaa675833e2ecd4c6ce6d82a85bac8",
+      "bytes": 1360
     },
     {
       "name": "update_manifest.py",

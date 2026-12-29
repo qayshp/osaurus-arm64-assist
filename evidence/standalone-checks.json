@@ -1,0 +1,53 @@
+{
+  "geniex": {
+    "file_date": "2026-11-25",
+    "model": "Qwen3-0.6B-Q4_0",
+    "version": "v0.12.0",
+    "requested_compute": "npu",
+    "server_ready_seconds": 0.578,
+    "completion_seconds": 1.748,
+    "expected_model_listed": true,
+    "runtime_htp0_mentioned": true,
+    "runtime_hexagon_mentioned": true,
+    "usage": {
+      "prompt_tokens": 28,
+      "completion_tokens": 11,
+      "total_tokens": 39
+    },
+    "content": "17 + 25 = 42.",
+    "finish_reason": "stop",
+    "port_released": true
+  },
+  "bigmoeonedge": {
+    "file_date": "2026-12-01",
+    "model": "Qwen3-0.6B-Q4_0",
+    "release": "v0.51.0",
+    "backend": "CPU",
+    "context": 512,
+    "ready_seconds": 0.55,
+    "unauthenticated_models_status": 401,
+    "reply": "2 + 2 = 4",
+    "usage": {
+      "prompt_tokens": 26,
+      "completion_tokens": 7,
+      "total_tokens": 33,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      }
+    },
+    "streamed_reply": "2 + 2 = 4",
+    "test_process_exited": true
+  },
+  "windows_registration": {
+    "file_date": "2026-12-01",
+    "revision": null,
+    "start_listed": true,
+    "watcher_started": true,
+    "manual_start_healthy": true,
+    "startup_shortcut_unchanged": true,
+    "uninstall_exit_code": 0,
+    "test_install_removed": true,
+    "start_shortcut_removed": true,
+    "installed_apps_entry_removed": true
+  }
+}

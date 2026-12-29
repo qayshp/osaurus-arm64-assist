@@ -8,7 +8,7 @@ The investigation began with [llama.cpp PR 29052](https://github.com/ggml-org/ll
 
 The reviewed diff primarily added Windows ARM64 Hexagon release packaging and signing documentation around an existing GGML Hexagon backend. It also changed a CMake compiler probe to build static libraries. It did not create a new inference engine or an Osaurus integration. The original backend-only CI artifact lacked the assembled host toolset and signed catalog; the assembled fork release supplied the host tools but still required trusted DSP provisioning. Device enumeration alone did not establish successful NPU inference.
 
-The exact PR-era executable eventually failed at DSP session startup with `0x8000040e`. It was not used as the successful benchmark engine. That failure is retained as part of the result rather than presented as an NPU performance measurement.
+The PR-era Hexagon executable failed at DSP session startup with `0x8000040e`. Build 11036 did produce [CPU and Adreno controls](../evidence/llama-pr-29052-qwen.csv) with Qwen3-0.6B Q4_0. The [HTTP records](../evidence/llama-pr-29052-http.json) include both failed Hexagon starts. The [original drivers](../experiments/README.md#llamacpp-pr-29052-controls) explain those measurements. Only the subsequent GenieX tests support the three-device comparison below.
 
 ## Official updates and signed runtime provisioning
 
@@ -58,4 +58,4 @@ The app's default behavior was preserved during the historical tests. Optional a
 
 No upstream PR, issue comment or forum post was made during the November 14–15 investigation. Native Osaurus support requires its maintainers' agreement and implementation. Contributions to llama.cpp or GenieX must follow those projects' current contribution rules, independently of this community repository.
 
-For later work, see [the verification record and separate SSD experiments](status.md). The [evidence index](../evidence/README.md) links the installed companion tests and historical benchmark data.
+For later work, see [the verification record](status.md), [standalone engines and SSD streaming](standalone-experiments.md) and [the evidence index](../evidence/README.md).

@@ -1,0 +1,102 @@
+import argparse
+import json
+import os
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = Path(os.environ.get('BENCHMARK_OUTPUT_DIR', ROOT / 'outputs/benchmark-raw'))
+OUT.mkdir(parents=True, exist_ok=True)
+parser = argparse.ArgumentParser()
+parser.add_argument('backends', nargs='*', default=['cpu', 'adreno', 'hexagon'])
+args = parser.parse_args()
+settings = {'cpu': ('runtime-pr', 'none', '0', '6'),
+            'adreno': ('pr-release/opencl', 'GPUOpenCL', '99', '4'),
+            'hexagon': ('runtime-pr', 'HTP0', '99', '4')}
+
+def request(path, data=None):
+    body = None if data is None else json.dumps(data).encode()
+    req = urllib.request.Request('http://127.0.0.1:8081'+path, body,
+                                 {'Content-Type': 'application/json'})
+    return urllib.request.urlopen(req, timeout=60)
+
+for backend in args.backends:
+    folder, device, layers, threads = settings[backend]
+    exe = ROOT / 'work' / folder / 'llama-server.exe'
+    env = os.environ.copy()
+    env['ADSP_LIBRARY_PATH'] = str(exe.parent)
+    env.pop('GGML_HEXAGON_NHMX', None)
+    cmd = [str(exe), '-m', str(ROOT/'work/models/Qwen3-0.6B-Q4_0.gguf'),
+           '--device', device, '-ngl', layers, '--fit', 'off', '-c', '2048',
+           '-np', '1', '-b', '128', '-ub', '128', '-t', threads, '-fa', 'off',
+           '--host', '127.0.0.1', '--port', '8081', '--alias', 'snapdragon-npu',
+           '--jinja', '--chat-template-kwargs', '{"enable_thinking":false}']
+    report = {'backend': backend, 'command': cmd}
+    with (OUT/f'{backend}-server.log').open('w') as log:
+        started = time.perf_counter()
+        proc = subprocess.Popen(cmd, cwd=exe.parent, env=env, stdout=log, stderr=log,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            for _ in range(240):
+                if proc.poll() is not None:
+                    raise RuntimeError(f'Server exited {proc.returncode}')
+                try:
+                    with request('/health') as response:
+                        health = json.load(response)
+                    break
+                except Exception:
+                    time.sleep(.25)
+            else:
+                raise RuntimeError('Server startup timed out')
+            report['startup_seconds'] = time.perf_counter()-started
+            with request('/v1/models') as response:
+                report['models'] = json.load(response)
+            data = {'model':'snapdragon-npu', 'temperature':0, 'max_tokens':64,
+                    'messages':[{'role':'user','content':'Reply with only the answer: what is 17 + 25?'}]}
+            started = time.perf_counter()
+            with request('/v1/chat/completions', data) as response:
+                report['chat'] = json.load(response)
+            report['chat_seconds'] = time.perf_counter()-started
+            data['messages']=[{'role':'user','content':'Name three colors in a short sentence.'}]
+            data['stream'] = True
+            started = time.perf_counter()
+            chunks = []
+            first = None
+            with request('/v1/chat/completions', data) as response:
+                for line in response:
+                    if not line.startswith(b'data: '):
+                        continue
+                    payload = line[6:].strip()
+                    if payload == b'[DONE]':
+                        report['stream_done'] = True
+                        break
+                    chunk = json.loads(payload)
+                    text = chunk.get('choices',[{}])[0].get('delta',{}).get('content','')
+                    if text and first is None:
+                        first=time.perf_counter()-started
+                    chunks.append(chunk)
+            report['stream_ttft_seconds'] = first
+            report['stream_seconds'] = time.perf_counter()-started
+            report['stream_chunks'] = chunks
+            report['stream_text'] = ''.join((x['choices'][0].get('delta',{}).get('content') or '') for x in chunks if x.get('choices'))
+            data.pop('stream')
+            data['messages']=[{'role':'user','content':'Return a JSON object with the key answer and value 42.'}]
+            data['response_format']={'type':'json_object'}
+            with request('/v1/chat/completions', data) as response:
+                report['json_chat']=json.load(response)
+            print(backend, 'startup', round(report['startup_seconds'],2),
+                  'chat', report['chat']['choices'][0]['message'],
+                  'stream', report['stream_text'], flush=True)
+        except Exception as error:
+            report['error']=str(error)
+            print(backend, report['error'], flush=True)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+            (OUT/f'{backend}-http.json').write_text(json.dumps(report, indent=2))

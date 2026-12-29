@@ -1,0 +1,52 @@
+import argparse
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parent.parent
+OUT=Path(os.environ.get('BENCHMARK_OUTPUT_DIR',ROOT/'outputs/benchmark-raw'))
+OUT.mkdir(parents=True,exist_ok=True)
+parser=argparse.ArgumentParser()
+parser.add_argument('names', nargs='*', default=['cpu-4','cpu-6','cpu-10','adreno','hexagon'])
+args=parser.parse_args()
+settings={
+ 'cpu-4':('runtime-pr','none','0','4'),
+ 'cpu-6':('runtime-pr','none','0','6'),
+ 'cpu-10':('runtime-pr','none','0','10'),
+ 'adreno':('pr-release/opencl','GPUOpenCL','99','4'),
+ 'hexagon':('runtime-pr','HTP0','99','4'),
+}
+summary=[]
+for name in args.names:
+    folder,device,layers,threads=settings[name]
+    exe=ROOT/'work'/folder/'llama-bench.exe'
+    env=os.environ.copy()
+    env['ADSP_LIBRARY_PATH']=str(exe.parent)
+    env.pop('GGML_HEXAGON_NHMX',None)
+    cmd=[str(exe),'-m',str(ROOT/'work/models/Qwen3-0.6B-Q4_0.gguf'),
+         '-dev',device,'-ngl',layers,'-p','128,512','-n','128','-b','128','-ub','128',
+         '-t',threads,'-fa','off','-lm','none','-r','5','-o','jsonl','-v']
+    print('Starting',name,flush=True)
+    start=time.perf_counter()
+    with (OUT/f'{name}-final.jsonl').open('w') as out, (OUT/f'{name}-final.log').open('w') as err:
+        try:
+            proc=subprocess.run(cmd,cwd=exe.parent,env=env,stdout=out,stderr=err,
+                                timeout=180,creationflags=subprocess.CREATE_NO_WINDOW)
+            code=proc.returncode
+        except subprocess.TimeoutExpired:
+            code='timeout'
+    rows=[]
+    for line in (OUT/f'{name}-final.jsonl').read_text().splitlines():
+        try:
+            row=json.loads(line)
+            if isinstance(row,dict) and 'avg_ts' in row:
+                rows.append(row)
+        except ValueError:
+            pass
+    entry={'backend':name,'command':cmd,'returncode':code,
+           'wall_seconds':time.perf_counter()-start,'rows':rows}
+    summary.append(entry)
+    (OUT/f'{name}-final-summary.json').write_text(json.dumps(entry,indent=2))
+    print(name,code,[(r['n_prompt'],r['n_gen'],round(r['avg_ts'],2),round(r['stddev_ts'],2)) for r in rows],flush=True)

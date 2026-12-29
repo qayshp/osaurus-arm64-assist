@@ -1,0 +1,142 @@
+{
+  "build": "b11036-38abb0d8b",
+  "model": "Qwen3-0.6B-Q4_0",
+  "runs": [
+    {
+      "series": "benchmark-raw",
+      "backend": "adreno",
+      "file_date": "2026-11-14",
+      "startup_seconds": 1.5263894000090659,
+      "chat_seconds": 0.22010720003163442,
+      "stream_done": true,
+      "stream_ttft_seconds": 0.09831309999572113,
+      "stream_seconds": 0.18887770001310855,
+      "chat": {
+        "prompt_tokens": 28,
+        "completion_tokens": 12,
+        "cache_n": 0,
+        "prompt_n": 28,
+        "prompt_ms": 71.121,
+        "predicted_n": 12,
+        "predicted_ms": 140.711,
+        "answer": "17 + 25 = 42."
+      },
+      "json_chat": {
+        "prompt_tokens": 26,
+        "completion_tokens": 15,
+        "cache_n": 3,
+        "prompt_n": 23,
+        "prompt_ms": 69.092,
+        "predicted_n": 15,
+        "predicted_ms": 182.225,
+        "answer": "{\n  \"answer\": 42\n}"
+      },
+      "stream_chunk_count": 9
+    },
+    {
+      "series": "benchmark-raw",
+      "backend": "cpu",
+      "file_date": "2026-11-14",
+      "startup_seconds": 0.7868424999760464,
+      "chat_seconds": 0.16740649996791035,
+      "stream_done": true,
+      "stream_ttft_seconds": 0.06494409998413175,
+      "stream_seconds": 0.18883009999990463,
+      "chat": {
+        "prompt_tokens": 28,
+        "completion_tokens": 12,
+        "cache_n": 0,
+        "prompt_n": 28,
+        "prompt_ms": 46.047000000000004,
+        "predicted_n": 12,
+        "predicted_ms": 112.935,
+        "answer": "17 + 25 = 42."
+      },
+      "json_chat": {
+        "prompt_tokens": 26,
+        "completion_tokens": 15,
+        "cache_n": 3,
+        "prompt_n": 23,
+        "prompt_ms": 41.023,
+        "predicted_n": 15,
+        "predicted_ms": 143.877,
+        "answer": "{\n  \"answer\": \"42\"\n}"
+      },
+      "stream_chunk_count": 14
+    },
+    {
+      "series": "clean-session",
+      "backend": "hexagon",
+      "file_date": "2026-11-14",
+      "error": "Server exited 1"
+    },
+    {
+      "series": "post-update",
+      "backend": "adreno",
+      "file_date": "2026-11-14",
+      "startup_seconds": 51.39330220000011,
+      "chat_seconds": 0.2464204999996582,
+      "stream_done": true,
+      "stream_ttft_seconds": 0.2100706999999602,
+      "stream_seconds": 0.3064011999995273,
+      "chat": {
+        "prompt_tokens": 28,
+        "completion_tokens": 12,
+        "cache_n": 0,
+        "prompt_n": 28,
+        "prompt_ms": 72.776,
+        "predicted_n": 12,
+        "predicted_ms": 156.085,
+        "answer": "17 + 25 = 42."
+      },
+      "json_chat": {
+        "prompt_tokens": 26,
+        "completion_tokens": 15,
+        "cache_n": 3,
+        "prompt_n": 23,
+        "prompt_ms": 70.892,
+        "predicted_n": 15,
+        "predicted_ms": 181.157,
+        "answer": "{\n  \"answer\": 42\n}"
+      },
+      "stream_chunk_count": 9
+    },
+    {
+      "series": "post-update",
+      "backend": "cpu",
+      "file_date": "2026-11-14",
+      "startup_seconds": 1.0708111000003555,
+      "chat_seconds": 0.19117860000005749,
+      "stream_done": true,
+      "stream_ttft_seconds": 0.03929670000070473,
+      "stream_seconds": 0.14214580000043497,
+      "chat": {
+        "prompt_tokens": 28,
+        "completion_tokens": 12,
+        "cache_n": 0,
+        "prompt_n": 28,
+        "prompt_ms": 61.254,
+        "predicted_n": 12,
+        "predicted_ms": 105.102,
+        "answer": "17 + 25 = 42."
+      },
+      "json_chat": {
+        "prompt_tokens": 26,
+        "completion_tokens": 15,
+        "cache_n": 3,
+        "prompt_n": 23,
+        "prompt_ms": 34.645,
+        "predicted_n": 15,
+        "predicted_ms": 118.824,
+        "answer": "{\n  \"answer\": \"42\"\n}"
+      },
+      "stream_chunk_count": 14
+    },
+    {
+      "series": "post-update",
+      "backend": "hexagon",
+      "file_date": "2026-11-14",
+      "error": "Server exited 1"
+    }
+  ]
+}

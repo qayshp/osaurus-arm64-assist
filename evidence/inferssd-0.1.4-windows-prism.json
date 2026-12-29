@@ -1,0 +1,269 @@
+{
+  "date": "2026-11-16",
+  "package": {
+    "version": "0.1.4",
+    "revision": "02ed6a88b4de01d1f99cc57550a91581a86e61ee",
+    "source": "https://github.com/wici-ai/inferssd/releases/tag/v0.1.4",
+    "sha256_verified": "2ae14ac3c33801cee8e1f388c2136866cede0255d978dffdbb5a69c06d2b7cf5"
+  },
+  "separate_review_commit": "ca8db2e150e8665e9b959990f5774d27c714a7bf",
+  "gguf_tensor_payloads": [
+    {
+      "filename": "Ornith-1.5-35B-Q4_K_M.gguf",
+      "architecture": "qwen35moe",
+      "routed_expert_tensor_bytes": 20025704448,
+      "other_tensor_bytes": 1676767744,
+      "expert_quantizations": [
+        "Q4_K",
+        "Q6_K"
+      ],
+      "declared_blocks": 41,
+      "next_token_prediction_blocks": 1,
+      "experts": 256,
+      "selected_experts": 8
+    },
+    {
+      "filename": "Ornith-1.5-35B-A3B-Q2_K.gguf",
+      "architecture": "qwen35moe",
+      "routed_expert_tensor_bytes": 11567890432,
+      "other_tensor_bytes": 1506898432,
+      "expert_quantizations": [
+        "Q2_K",
+        "Q3_K",
+        "Q4_0"
+      ]
+    }
+  ],
+  "catalog_forecasts_only": [
+    {
+      "model": "mrfakename/DeepSeek-V4.1-Flash-1017-GGUF",
+      "quantization": "Q8_0",
+      "decode_tokens_per_second": 0.4214288984411196
+    },
+    {
+      "model": "unsloth/Muse-Spark-Open-816B-A42B-GGUF",
+      "quantization": "UD-Q4_K_XL",
+      "decode_tokens_per_second": 0.11613486031344783
+    },
+    {
+      "model": "unsloth/Qwen3.6-35B-A3B-GGUF",
+      "quantization": "UD-Q4_K_XL",
+      "decode_tokens_per_second": 5.341674167444909
+    },
+    {
+      "model": "bartowski/Qwen3.8-Flash-Next-GGUF",
+      "quantization": "IQ4_XS",
+      "decode_tokens_per_second": null
+    },
+    {
+      "model": "google/gemma-4-E4B-it-qat-q4_0-gguf",
+      "quantization": "Q4_0",
+      "decode_tokens_per_second": null
+    }
+  ],
+  "settings": {
+    "context": 512,
+    "batch": 64,
+    "microbatch": 64,
+    "cpu_threads": 6,
+    "temperature": 0,
+    "seed": 42,
+    "max_output_tokens": 32,
+    "thinking": false,
+    "timing_definitions": {
+      "launch_to_ready_seconds": "process creation through successful HTTP health; excludes separate profiler",
+      "prompt_ms": "engine-reported prompt evaluation time",
+      "predicted_ms": "engine-reported output-generation time; predicted is the engine field name, not a forecast",
+      "ttft_seconds": "HTTP client observed first nonempty streamed text; transport coalescing can delay visibility",
+      "request_to_done_seconds": "HTTP request start through complete SSE response"
+    }
+  },
+  "prompts": [
+    "What is 17 + 25? Reply with only the number.",
+    "Extract the invoice number and amount from this text. Reply only with JSON using invoice and amount. Text: Invoice INV-2047. Total due USD 83.50."
+  ],
+  "runs": [
+    {
+      "variant": "Ornith CPU SSD",
+      "model": "Ornith-1.5-35B-Q4_K_M.gguf",
+      "memory_budget_bytes": 4294967296,
+      "launcher_exit_code": 2,
+      "error": "missing tensor 'blk.40.ssm_conv1d.weight'"
+    },
+    {
+      "variant": "CPU cache enabled",
+      "model": "Qwen3-0.6B-Q4_0.gguf",
+      "launch_to_ready_seconds": 1.6191438999958336,
+      "requests": [
+        {
+          "prompt_index": 0,
+          "ttft_seconds": 0.5490921000018716,
+          "request_to_done_seconds": 0.5492975999950431,
+          "correct_extracted_values": true,
+          "strict_json_parses": false,
+          "prompt_tokens": 28,
+          "completion_tokens": 12,
+          "cache_n": 0,
+          "prompt_n": 28,
+          "prompt_ms": 296.377,
+          "predicted_n": 12,
+          "predicted_ms": 208.153
+        },
+        {
+          "prompt_index": 1,
+          "ttft_seconds": 0.5305278000014368,
+          "request_to_done_seconds": 1.112066199988476,
+          "correct_extracted_values": true,
+          "strict_json_parses": false,
+          "prompt_tokens": 51,
+          "completion_tokens": 30,
+          "cache_n": 3,
+          "prompt_n": 48,
+          "prompt_ms": 485.254,
+          "predicted_n": 30,
+          "predicted_ms": 580.811
+        }
+      ]
+    },
+    {
+      "variant": "CPU cache disabled",
+      "model": "Qwen3-0.6B-Q4_0.gguf",
+      "launch_to_ready_seconds": 1.5725442999973893,
+      "requests": [
+        {
+          "prompt_index": 0,
+          "ttft_seconds": 0.5469370000064373,
+          "request_to_done_seconds": 0.5471836000069743,
+          "correct_extracted_values": true,
+          "strict_json_parses": false,
+          "prompt_tokens": 28,
+          "completion_tokens": 12,
+          "cache_n": 0,
+          "prompt_n": 28,
+          "prompt_ms": 292.944,
+          "predicted_n": 12,
+          "predicted_ms": 205.77
+        },
+        {
+          "prompt_index": 1,
+          "ttft_seconds": 0.539821700003813,
+          "request_to_done_seconds": 1.1241001000016695,
+          "correct_extracted_values": true,
+          "strict_json_parses": false,
+          "prompt_tokens": 51,
+          "completion_tokens": 30,
+          "cache_n": 0,
+          "prompt_n": 51,
+          "prompt_ms": 507.883,
+          "predicted_n": 30,
+          "predicted_ms": 584.293
+        }
+      ]
+    },
+    {
+      "variant": "Vulkan",
+      "model": "Qwen3-0.6B-Q4_0.gguf",
+      "launch_to_ready_seconds": 5.142817200001446,
+      "requests": [
+        {
+          "prompt_index": 0,
+          "ttft_seconds": 1.7118525999976555,
+          "request_to_done_seconds": 2.213258500007214,
+          "correct_extracted_values": false,
+          "strict_json_parses": false,
+          "prompt_tokens": 28,
+          "completion_tokens": 32,
+          "cache_n": 0,
+          "prompt_n": 28,
+          "prompt_ms": 1371.916,
+          "predicted_n": 32,
+          "predicted_ms": 792.49
+        },
+        {
+          "prompt_index": 1,
+          "ttft_seconds": 1.832548799997312,
+          "request_to_done_seconds": 2.4181150999938836,
+          "correct_extracted_values": false,
+          "strict_json_parses": false,
+          "prompt_tokens": 51,
+          "completion_tokens": 32,
+          "cache_n": 0,
+          "prompt_n": 51,
+          "prompt_ms": 1705.189,
+          "predicted_n": 32,
+          "predicted_ms": 668.812
+        }
+      ]
+    },
+    {
+      "variant": "Vulkan FA off",
+      "model": "Qwen3-0.6B-Q4_0.gguf",
+      "launch_to_ready_seconds": 5.646874800004298,
+      "requests": [
+        {
+          "prompt_index": 0,
+          "ttft_seconds": 1.9380299000040395,
+          "request_to_done_seconds": 2.46939920001023,
+          "correct_extracted_values": false,
+          "strict_json_parses": false,
+          "prompt_tokens": 28,
+          "completion_tokens": 32,
+          "cache_n": 0,
+          "prompt_n": 28,
+          "prompt_ms": 1531.265,
+          "predicted_n": 32,
+          "predicted_ms": 877.491
+        },
+        {
+          "prompt_index": 1,
+          "ttft_seconds": 2.414612300010049,
+          "request_to_done_seconds": 3.010128900001291,
+          "correct_extracted_values": false,
+          "strict_json_parses": false,
+          "prompt_tokens": 51,
+          "completion_tokens": 32,
+          "cache_n": 0,
+          "prompt_n": 51,
+          "prompt_ms": 2218.841,
+          "predicted_n": 32,
+          "predicted_ms": 752.206
+        }
+      ]
+    },
+    {
+      "variant": "Vulkan FA off and F16 disabled",
+      "model": "Qwen3-0.6B-Q4_0.gguf",
+      "launch_to_ready_seconds": 5.566898200006108,
+      "requests": [
+        {
+          "prompt_index": 0,
+          "ttft_seconds": 1.1935903999983566,
+          "request_to_done_seconds": 1.783475099990028,
+          "correct_extracted_values": false,
+          "strict_json_parses": false,
+          "prompt_tokens": 28,
+          "completion_tokens": 32,
+          "cache_n": 0,
+          "prompt_n": 28,
+          "prompt_ms": 832.134,
+          "predicted_n": 32,
+          "predicted_ms": 905.588
+        },
+        {
+          "prompt_index": 1,
+          "ttft_seconds": 1.4553255000064382,
+          "request_to_done_seconds": 2.120265300007304,
+          "correct_extracted_values": false,
+          "strict_json_parses": false,
+          "prompt_tokens": 51,
+          "completion_tokens": 32,
+          "cache_n": 0,
+          "prompt_n": 51,
+          "prompt_ms": 1301.696,
+          "predicted_n": 32,
+          "predicted_ms": 756.853
+        }
+      ]
+    }
+  ]
+}
