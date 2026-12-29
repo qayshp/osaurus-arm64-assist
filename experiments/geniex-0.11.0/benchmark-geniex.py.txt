@@ -1,0 +1,38 @@
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parent.parent
+OUT=ROOT/'outputs/clean-session/geniex-benchmarks'
+OUT.mkdir(parents=True,exist_ok=True)
+bundle=ROOT/'work/signed-v0.11/extracted/geniex-bench-windows-arm64-v0.11.0'
+env=os.environ.copy()
+env['PATH']=str(bundle/'lib')+os.pathsep+env['PATH']
+env['ADSP_LIBRARY_PATH']=str(bundle/'lib/llama_cpp')
+results=[]
+for prompt in [128,512]:
+    for device in ['cpu','gpu','npu']:
+        name=f'{device}-pp{prompt}-tg128'
+        cmd=[str(bundle/'bin/geniex-bench.exe'),'--plugin','llama_cpp','--device',device,
+             '-m',str(ROOT/'work/models/Qwen3-0.6B-Q4_0.gguf'),'-c','2048',
+             '-p',str(prompt),'-n','128','-t','6','-r','5','--power-mode','balanced',
+             '--output-json',str(OUT/f'{name}.json')]
+        start=time.perf_counter()
+        print('Starting',name,flush=True)
+        with (OUT/f'{name}.log').open('w') as log:
+            try:
+                result=subprocess.run(cmd,env=env,cwd=bundle/'bin',stdout=log,stderr=log,
+                                      timeout=180,creationflags=subprocess.CREATE_NO_WINDOW)
+                code=result.returncode
+            except subprocess.TimeoutExpired:
+                code='timeout'
+        entry={'name':name,'command':cmd,'exit_code':code,'wall_seconds':time.perf_counter()-start}
+        if (OUT/f'{name}.json').exists():
+            entry['result']=json.loads((OUT/f'{name}.json').read_text())
+            print(name,entry['result']['agg'],flush=True)
+        else:
+            print(name,'failed',code,flush=True)
+        results.append(entry)
+        (OUT/'summary.json').write_text(json.dumps(results,indent=2))
