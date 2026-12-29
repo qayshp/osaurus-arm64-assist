@@ -1,0 +1,240 @@
+"""Disposable acceptance harness for the published 0.1.6 installer."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+from unittest import mock
+import urllib.request
+import uuid
+
+
+RELEASE_HASH = "9c9b21d5a399ec0ca729bbdc73b283392ccca151faf4e62e3fdb5ffc25cbdc3b"
+INSTALLER = "OsaurusArm64Assist-0.1.6-win-arm64.exe"
+SOURCE = Path(__file__).resolve().parent.parent
+
+
+def report(**fields):
+    print(json.dumps(fields), flush=True)
+
+
+def run_logged(arguments, *, env, cwd, log, timeout=120):
+    with log.open("ab") as output:
+        process = subprocess.run(arguments, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                 stdout=output, stderr=subprocess.STDOUT, timeout=timeout)
+    if process.returncode != 0:
+        tail = "\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-20:])
+        raise RuntimeError(f"Fixture command returned {process.returncode}.\n{tail}")
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def prove_tray_install(base):
+    from osaurus_arm64_assist import supervisor, tray
+
+    root = base / "owned helper"
+    env = os.environ.copy()
+    expected_cli = str(base / "mock bin" / "osaurus.exe")
+    shell = str(Path(env["WINDIR"]) / "System32/WindowsPowerShell/v1.0/powershell.exe")
+    ps_env = {key: value for key, value in env.items() if key.casefold() != "psmodulepath"}
+    found = subprocess.check_output([shell, "-NoProfile", "-NonInteractive", "-Command",
+                                     "(Get-Command osaurus.exe -ErrorAction Stop).Source"],
+                                    env=ps_env, cwd=base, text=True, timeout=15).strip()
+    if os.path.normcase(found) != os.path.normcase(expected_cli):
+        raise RuntimeError("The isolated PowerShell did not resolve only the test Osaurus CLI.")
+
+    tool = supervisor.UpdateController(root)
+
+    def wait_for(expected, timeout):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            tool.step(time.monotonic(), None)
+            if tool.state == expected:
+                return
+            if tool.state.endswith("_failed"):
+                raise RuntimeError(f"Tray update state was {tool.state}.")
+            time.sleep(.15)
+        raise TimeoutError(f"Tray update remained in {tool.state} instead of {expected}.")
+
+    tool.step(time.monotonic(), None)
+    wait_for("available", 25)
+    if tool.version != "0.1.6" or tool.release.tag != "v0.1.6-alpha.1":
+        raise RuntimeError("The update watcher did not select the expected public release.")
+    report(automatic_discovery=True, installed_version=supervisor.__version__, available_version=tool.version)
+
+    with mock.patch.object(tray.TrayIndicator, "_run", return_value=None):
+        indicator = tray.TrayIndicator(icon_id=uuid.uuid4())
+    indicator._api = mock.Mock()
+    indicator._api.CreatePopupMenu.side_effect = [500, 501]
+    indicator._api.AppendMenuW.return_value = True
+    indicator._api.TrackPopupMenu.return_value = tray.INSTALL_UPDATE
+    indicator.update_release(tool.state, tool.version)
+    indicator._menu(50, (12, 12))
+    indicator._api.AppendMenuW.assert_any_call(500, 0, tray.INSTALL_UPDATE, "Install update 0.1.6")
+    selection = indicator.take_update_request()
+    if selection != ("install", "0.1.6"):
+        raise RuntimeError("The tray command did not carry the displayed release version.")
+
+    handoff = {}
+
+    def isolated_setup(path, operation, arguments, cwd, show):
+        exe = Path(path)
+        if (exe.resolve() != (root / "cache" / "updates" / INSTALLER).resolve()
+                or Path(cwd).resolve() != root.resolve() or operation != "open"
+                or arguments != subprocess.list2cmdline(["--root", str(root)]) or show != 1):
+            raise RuntimeError("The tray did not pass the expected verified installer and isolated root.")
+        installer_hash = digest(exe)
+        zone = Path(f"{exe}:Zone.Identifier").read_text(encoding="ascii")
+        if installer_hash != RELEASE_HASH or "ZoneId=3" not in zone:
+            raise RuntimeError("The installer did not match the release digest and Internet Zone.")
+        handoff.update(sha256=installer_hash, internet_zone=True)
+        # Keep the real published EXE and root argument. Provide private process
+        # environment and noninteractive confirmation only in this fixture.
+        run_logged([path, "--root", str(root)], env=env, cwd=root,
+                   log=base / "published-installer.log", timeout=100)
+        handoff["installer_exit_code"] = 0
+
+    try:
+        with mock.patch.object(supervisor.os, "startfile", side_effect=isolated_setup) as launch:
+            tool.step(time.monotonic(), selection)
+            wait_for("setup_opened", 125)
+            if launch.call_count != 1 or handoff.get("installer_exit_code") != 0:
+                raise RuntimeError("The isolated installer handoff did not complete exactly once.")
+    finally:
+        indicator.close()
+    report(tray_selection=selection, **handoff)
+
+
+def setup_fixture(base, live, cli):
+    import shutil
+
+    root = base / "owned helper"
+    dirs = (root, root / "app", root / "state", root / "cache", root / "logs",
+            base / "private temp", base / "mock bin", base / "fixture local appdata", base / "fixture appdata")
+    for directory in dirs:
+        directory.mkdir()
+    shutil.copy2(cli, base / "mock bin" / "osaurus.exe")
+    install_id = str(uuid.uuid4())
+    (root / ".osaurus-arm64-assist-install.json").write_text(json.dumps({
+        "product": "org.osaurus-community.arm64-assist", "root": str(root), "installation_id": install_id,
+    }))
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        port = reservation.getsockname()[1]
+    if port in (1337, 8082):
+        raise RuntimeError("Fixture selected a standard application port.")
+    runtime_lock = json.loads((SOURCE / "runtime.lock.json").read_text(encoding="utf-8"))
+    archive_name = runtime_lock["archive"]["filename"]
+    source_archive = live / "cache" / archive_name
+    if digest(source_archive) != runtime_lock["archive"]["sha256"]:
+        raise RuntimeError("The read-only runtime cache does not match the pinned archive.")
+    shutil.copy2(source_archive, root / "cache" / archive_name)
+    runtime = root / "runtime" / runtime_lock["archive"]["root"] / "lib" / "llama_cpp"
+    alias_path = base / "fixture-unused.gguf"
+    alias_path.write_bytes(b"Fixture file. No inference is submitted.")
+    configuration = {
+        "schema_version": 1, "api_key": uuid.uuid4().hex + uuid.uuid4().hex, "host": "127.0.0.1",
+        "port": port, "runtime_dir": str(runtime), "idle_source": "fixed", "idle_seconds": 120,
+        "auto_start": False, "models_source": "fixed", "memory_floor_mib": 512,
+        "models": [{"id": "fixture-unused-local-model", "mode": "cpu", "path": str(alias_path),
+                    "settings_source": "fixed", "enabled": False}],
+    }
+    (root / "config.json").write_text(json.dumps(configuration))
+
+    seed = root / "app"
+    shutil.copy2(SOURCE / "pyproject.toml", seed)
+    shutil.copytree(SOURCE / "src", seed / "src", ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"))
+    project = seed / "pyproject.toml"
+    project.write_text(project.read_text().replace('version = "0.1.6"', 'version = "0.1.5"'))
+    seed_version = seed / "src" / "osaurus_arm64_assist" / "__init__.py"
+    seed_version.write_text(seed_version.read_text().replace('__version__ = "0.1.6"', '__version__ = "0.1.5"'))
+    (seed / "fixture-old-package.txt").write_text("Synthetic older updater package. Setup should replace this.")
+
+    env = fixture_environment(base, port)
+    python = root / ".venv" / "Scripts" / "python.exe"
+    prep = base / "prepare.log"
+    run_logged([sys.executable, "-I", "-m", "venv", str(root / ".venv")], env=env, cwd=base, log=prep)
+    run_logged([str(python), "-I", "-m", "pip", "install", "--require-hashes", "--only-binary=:all:",
+                "-r", str(SOURCE / "requirements.lock")], env=env, cwd=base, log=prep)
+    run_logged([str(python), "-I", "-m", "pip", "install", "--no-build-isolation", "--no-deps", str(seed)],
+               env=env, cwd=base, log=prep)
+    return root, python, env, port, install_id
+
+
+def fixture_environment(base, port):
+    env = {k: v for k, v in os.environ.items() if k.casefold() not in (
+        "pythonpath", "pythonhome", "osaurus_data_dir", "osaurus_api_key", "osu_port",
+        "pip_config_file", "pip_index_url", "pip_extra_index_url", "pip_find_links")}
+    env.update({"ASSIST_FIXTURE_ROOT": str(base),
+                "ASSIST_FIXTURE_PROVIDER_URL": f"http://127.0.0.1:{port}/v1",
+                "TEMP": str(base / "private temp"), "TMP": str(base / "private temp"),
+                "LOCALAPPDATA": str(base / "fixture local appdata"), "APPDATA": str(base / "fixture appdata"),
+                "PIP_CACHE_DIR": str(base / "pip cache"), "PIP_CONFIG_FILE": os.devnull,
+                "PATH": os.pathsep.join([str(base / "mock bin"), str(Path(sys.executable).parent), env["PATH"]])})
+    return env
+
+
+def verify_after_install(base, root, python, env, port, install_id):
+    version = subprocess.check_output([python, "-I", "-c",
+                                      'from importlib.metadata import version; print(version("osaurus-arm64-assist"))'],
+                                     text=True, env=env, cwd=base, timeout=10).strip()
+    if version != "0.1.6" or (root / "app" / "fixture-old-package.txt").exists():
+        raise RuntimeError("The new installer did not replace the synthetic 0.1.5 package.")
+    registration = json.loads((root / "state" / "osaurus-registration.json").read_text(encoding="utf-8-sig"))
+    if registration["status"] != "connected" or registration["installation_id"] != install_id:
+        raise RuntimeError("The fixture CLI registration did not stay within the isolated owned root.")
+    if registration["base_url"] != f"http://127.0.0.1:{port}/v1":
+        raise RuntimeError("The fixture registration points outside the fixture server.")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(f"http://127.0.0.1:{port}/health", timeout=5) as response:
+        health = json.load(response)
+    if health["version"] != version or health["model_loaded"]:
+        raise RuntimeError("An unexpected fixture server version or model worker was observed.")
+    report(installed_version=version, isolated_health=health["status"], fixture_registration=registration["status"],
+           model_loaded=health["model_loaded"], no_startup_registration=not (root/"state"/"automatic-registration.json").exists(),
+           osaurus_fixture_calls=(base / "osaurus-cli.receipt.log").read_text().splitlines())
+
+
+def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--tray":
+        prove_tray_install(Path(sys.argv[2]).resolve(strict=True))
+        return
+    if len(sys.argv) == 3 and sys.argv[1] == "--resume":
+        base = Path(sys.argv[2]).resolve(strict=True)
+        root = base / "owned helper"
+        marker = json.loads((root / ".osaurus-arm64-assist-install.json").read_text())
+        fixture = json.loads((root / "config.json").read_text())
+        if (not base.name.startswith("osaurus-tray-e2e-") or marker["root"] != str(root)
+                or not (root / "app" / "fixture-old-package.txt").is_file()
+                or fixture["auto_start"] is not False or (root / "state" / "server.json").exists()):
+            raise RuntimeError("Cannot resume a modified or running fixture.")
+        port, install_id = fixture["port"], marker["installation_id"]
+        python = root / ".venv" / "Scripts" / "python.exe"
+        env = fixture_environment(base, port)
+        tray_log = base / "tray-retry.log"
+    else:
+        base, live, cli = (Path(value).resolve(strict=True) for value in sys.argv[1:])
+        root, python, env, port, install_id = setup_fixture(base, live, cli)
+        tray_log = base / "tray.log"
+    try:
+        run_logged([str(python), "-I", str(Path(__file__).resolve()), "--tray", str(base)],
+                   env=env, cwd=base, log=tray_log, timeout=150)
+        print(tray_log.read_text(encoding="utf-8", errors="replace"), end="", flush=True)
+        verify_after_install(base, root, python, env, port, install_id)
+    finally:
+        if (root / "state" / "server.json").exists():
+            shell = Path(env["WINDIR"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+            ps_env = {k: v for k, v in env.items() if k.casefold() != "psmodulepath"}
+            run_logged([str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                        "-File", str(root / "app" / "scripts" / "Stop.ps1"), "-RootPath", str(root), "-ServerOnly"],
+                       env=ps_env, cwd=base, log=base / "fixture-stop.log", timeout=40)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,117 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+internal static class OsaurusFixture
+{
+    private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
+    private const string KeyRefPrefix = "keychain:osaurus-arm64-assist/";
+
+    public static int Main(string[] arguments)
+    {
+        try
+        {
+            string requestedRoot = Environment.GetEnvironmentVariable("ASSIST_FIXTURE_ROOT");
+            if (String.IsNullOrWhiteSpace(requestedRoot) || !Path.IsPathRooted(requestedRoot))
+                throw new InvalidOperationException("ASSIST_FIXTURE_ROOT needs an absolute fixture directory.");
+            string root = Path.GetFullPath(requestedRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!Directory.Exists(root) || root.Length < 4)
+                throw new InvalidOperationException("The common fixture root must be a dedicated existing folder.");
+            RejectReparsePoints(root);
+
+            string providerUrl = Environment.GetEnvironmentVariable("ASSIST_FIXTURE_PROVIDER_URL");
+            Uri endpoint;
+            if (!Uri.TryCreate(providerUrl, UriKind.Absolute, out endpoint) ||
+                endpoint.Scheme != "http" || endpoint.Host != "127.0.0.1" || endpoint.Port < 1024 ||
+                !String.Equals(providerUrl, "http://127.0.0.1:" + endpoint.Port.ToString(CultureInfo.InvariantCulture) + "/v1", StringComparison.Ordinal))
+                throw new InvalidOperationException("ASSIST_FIXTURE_PROVIDER_URL must identify a fixture loopback provider.");
+
+            string marker = Inside(root, Path.Combine(root, "osaurus-cli.applied"));
+            string receipt = Inside(root, Path.Combine(root, "osaurus-cli.receipt.log"));
+            string operation;
+            if (arguments.Length == 1 && arguments[0] == "serve")
+            {
+                operation = "serve";
+            }
+            else if (arguments.Length == 6 && arguments[0] == "config" && arguments[1] == "export" &&
+                     arguments[2] == "-o" && arguments[4] == "--format" && arguments[5] == "json")
+            {
+                string privateTemp = Inside(root, Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                string output = Inside(privateTemp, arguments[3]);
+                bool applied = File.Exists(marker);
+                string json = applied
+                    ? "{\"providers\":[{\"name\":\"NPU Hybrid\",\"provider\":\"custom\",\"enabled\":true,\"base_url\":\"" + providerUrl + "\"}]}"
+                    : "{\"providers\":[]}";
+                using (var buffer = new StreamWriter(new FileStream(output, FileMode.CreateNew, FileAccess.Write), Utf8))
+                    buffer.WriteLine(json);
+                operation = applied ? "config export after apply" : "config export before apply";
+            }
+            else if (arguments.Length == 3 && arguments[0] == "config" && arguments[1] == "plan")
+            {
+                RequireRecipe(root, arguments[2]);
+                operation = "config plan";
+            }
+            else if (arguments.Length == 4 && arguments[0] == "import" && arguments[1] == "secret" && arguments[2] == "set")
+            {
+                Guid keyId;
+                if (!arguments[3].StartsWith(KeyRefPrefix, StringComparison.Ordinal) ||
+                    !Guid.TryParseExact(arguments[3].Substring(KeyRefPrefix.Length), "D", out keyId) || keyId == Guid.Empty)
+                    throw new InvalidOperationException("Unexpected fixture credential reference.");
+                using (Stream input = Console.OpenStandardInput())
+                    input.CopyTo(Stream.Null);
+                operation = "import secret set (input discarded)";
+            }
+            else if (arguments.Length == 4 && arguments[0] == "config" && arguments[1] == "apply" && arguments[3] == "--yes")
+            {
+                RequireRecipe(root, arguments[2]);
+                File.WriteAllText(marker, "applied" + Environment.NewLine, Utf8);
+                operation = "config apply --yes";
+            }
+            else
+            {
+                throw new InvalidOperationException("Unsupported fixture CLI command.");
+            }
+
+            File.AppendAllText(receipt, operation + Environment.NewLine, Utf8);
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine("Osaurus fixture CLI: " + error.Message);
+            return 1;
+        }
+    }
+
+    private static string Inside(string root, string path)
+    {
+        if (String.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path))
+            throw new InvalidOperationException("Fixture file paths must be absolute.");
+        string full = Path.GetFullPath(path);
+        if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Fixture file path escapes its allowed directory.");
+        RejectReparsePoints(full);
+        return full;
+    }
+
+    private static void RejectReparsePoints(string path)
+    {
+        string current = path;
+        while (current != null)
+        {
+            if ((File.Exists(current) || Directory.Exists(current)) &&
+                (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("Fixture paths must not use reparse points.");
+            DirectoryInfo parent = Directory.GetParent(current);
+            current = parent == null ? null : parent.FullName;
+        }
+    }
+
+    private static void RequireRecipe(string root, string path)
+    {
+        string recipe = Inside(root, path);
+        if (!String.Equals(Path.GetFileName(recipe), "osaurus-provider-plan.json", StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(recipe))
+            throw new InvalidOperationException("Expected an existing fixture provider plan.");
+    }
+}
