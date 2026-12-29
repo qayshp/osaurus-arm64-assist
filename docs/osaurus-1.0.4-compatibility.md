@@ -46,6 +46,8 @@ The initial test used an unqualified ID and received `model_not_found`. Earlier 
 
 The [acceptance client](../tools/hardware_acceptance.py) now supports an 8K replay. It adds an admission counter check that the historical test did not have. To test the verifier offline, run `python -m unittest discover -s tests -p 'test_hardware_acceptance.py' -v` from the checkout. This replays public answers and metrics with simulated server state.
 
+**Check access first.** The client authenticates to the helper using its configuration. It sends no key to the separate Osaurus loopback endpoint. The routed procedure only works where that endpoint already accepts local requests without a key. If it requires authentication or returns 401 or 403, keep the protections in place. Leave credentials out of the URL and receipts. Omit both `--osaurus-url` and `--routing-id` for direct-only checks and record routed acceptance as unverified.
+
 **Live inference requires permission from the device owner.** Use a provisioned Snapdragon, a running 0.1.10 or newer helper and Osaurus with Raptor Q6_K at Auto (8192). Pause other requests. Choose the Hybrid ID from the helper's authenticated `/v1/models` using the [local query example](model-sharing.md#check-prompt-prefix-reuse-on-the-laptop) with `/v1/models` in place of `/metrics`. Get the provider ID from Osaurus as described above. With the default installation and Osaurus loopback port, run this in PowerShell from the checkout.
 
 ```powershell
@@ -57,9 +59,9 @@ python tools/hardware_acceptance.py --config $config --model $model --context 81
     --osaurus-url http://127.0.0.1:1337 --routing-id "$provider/$model" --output $receipt
 ```
 
-Expect 14 passing cases and exit code zero. The tool checks the advertised profile before inference. It verifies the expected mode, context, no fallback, multiple output tokens and a timed state transfer for Hybrid. For each routed answer it requires a changed matching record, idle boundaries, the same helper instance and exactly one admission. Rerun in a quiet session if these fail. The counter detects extra requests but cannot identify a different caller acting alone on the same profile. Keep receipts private until reviewed. Record the installed versions, model hash and machine details separately.
+For the full command expect 14 passing cases and exit code zero. The tool checks the advertised profile before inference. It verifies the expected mode, context, no fallback, multiple output tokens and a timed state transfer for Hybrid. For each routed answer it requires a changed matching record, idle boundaries, the same helper instance and exactly one admission. Rerun in a quiet session if these fail. The counter detects extra requests but cannot identify a different caller acting alone on the same profile. Keep receipts private until reviewed. Record the installed versions, model hash and machine details separately.
 
-Omit both routing options for direct checks only. `--quick` limits each path to arithmetic and Unicode streaming. `--context` checks the expected value without changing settings. Its default remains 2048 for fixed aliases. Older servers without admission fields can run the 2K checks with changed-record attribution only. Use the separate [long-context tests](long-context.md) to exercise actual capacity.
+`--quick` limits each path to arithmetic and Unicode streaming. `--context` checks the expected value without changing settings. Its default remains 2048 for fixed aliases. Older servers without admission fields can run the 2K checks with changed-record attribution only. Use the separate [long-context tests](long-context.md) to exercise actual capacity.
 
 ## Separate installed InferSSD recheck
 

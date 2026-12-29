@@ -26,4 +26,6 @@ Aim for repeatable installation, predictable model discovery, recoverable update
 
 [Energy per completed task](https://github.com/qayshp/osaurus-arm64-assist/issues/25) is an open question. Report slower and failed runs alongside improvements. Keep SSD streaming engines and [native integration](docs/native-integration-proposal.md) exploratory. Neither is a release dependency.
 
+The helper's scope is local inference. Osaurus retains model, chat and tool management. An agent runtime such as Pi could be an external client. Hosting an agent platform here is out of scope. The [standalone engine trials](docs/standalone-experiments.md) document why SSD streaming remains separate.
+
 Update this page when priorities or acceptance criteria change. Record measurements in [evidence](evidence/README.md) and use issues for individual tasks.

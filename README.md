@@ -28,7 +28,7 @@ This is community alpha software. Performance and compatibility depend on your m
 1. In Osaurus, download **Raptor 0.7 4B Q6_K** if you do not already have it.
 2. On [GitHub Releases](https://github.com/qayshp/osaurus-arm64-assist/releases), open the newest release with Windows ARM64 installer assets. Download its `.exe` and matching `.sha256` file. [Verify the checksum](docs/releases.md), then run the executable and press **Enter** at the setup prompt. Setup connects the helper to Osaurus for your Windows account.
 3. Open Osaurus and look for the **NPU Hybrid** hatchling icon in the Windows notification area, including the `^` overflow menu. When the tooltip says **Ready**, pick the Raptor model under **NPU Hybrid** and ask for a short sentence. The first request can take longer while the model loads. If the entry takes a moment to appear, reopen the model picker. [Tray states and troubleshooting](docs/automatic-lifecycle.md#tray-status-and-advanced-models)
-4. [Check which engine answered](docs/support-and-troubleshooting.md#check-which-engine-answered). Osaurus can handle the request itself if it already holds a model or the requested settings exceed the helper's limits. Newer previews show the route under **Last reply**.
+4. [Check which engine answered](docs/support-and-troubleshooting.md#check-which-engine-answered). On 0.1.8 or later, read **Last reply** in the tray menu. Osaurus can handle the request itself if it already holds a model or the requested settings exceed the helper's limits.
 
 The helper reads your existing model file and follows supported settings from Osaurus. Try **Auto** for context first. Raptor Hybrid uses **8K** in Auto, with **16K** available as an explicit choice. The 16K test left little free RAM on the tested Surface. Set idle unload in **Osaurus → Settings → Models → Local engine**. [Context results](docs/long-context.md) · [How models and settings are shared](docs/model-sharing.md) · [Idle policy](docs/idle-policy.md)
 
@@ -102,6 +102,7 @@ If Python detection fails, pass `-PythonPath` with the full path to your ARM64 `
 
 - [Benchmark tables](docs/benchmarks.md), [methodology](docs/methodology.md) and [machine-readable evidence](evidence/) preserve slower and failed runs, startup and memory results, exact workloads and token counts.
 - [Experiment history](docs/experiment-history.md) traces the work from the original [llama.cpp Windows Hexagon PR](https://github.com/ggml-org/llama.cpp/pull/29052) through Qwen, Raptor and Ornith.
+- [Standalone tests](docs/standalone-experiments.md) cover InferSSD, BigMoeOnEdge and the separate GenieX server. [Archived test source](experiments/README.md) explains which historical fixtures to consult and which checks to use now.
 - [Release checks and installer build](docs/releases.md) document installer validation. Hardware inference is verified separately on the laptop.
 
 <details>

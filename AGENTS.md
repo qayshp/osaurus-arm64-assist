@@ -19,4 +19,6 @@ This community helper exposes a local OpenAI-compatible provider to Osaurus for 
 
 Run the [source checks](CONTRIBUTING.md#source-checks) in a disposable environment. Report failures, skips and unrun hardware checks separately. Use the relevant Windows checks for lifecycle or installer changes.
 
-Update the affected guide, decision rationale and verification record in the same change or PR. For significant work, refresh [status](docs/status.md) with the date, tested revision, scope, remaining uncertainty and next check. Link the issue or receipt instead of duplicating it. Keep slower runs and failures. Routine edits need only relevant updates. Use the [documentation review](CONTRIBUTING.md#documentation-review) at milestones.
+Update the affected guide, decision rationale and verification record in the same change or PR. For significant work, refresh [status](docs/status.md) with the date, tested revision, scope, remaining uncertainty and next check. Distinguish installed, running and published versions, including update triggers when relevant. Link the issue or receipt instead of duplicating it. Keep slower runs and failures.
+
+Preserve new findings in [reviewed evidence](CONTRIBUTING.md#publishing-evidence) or a short linked note. A local script, ignored build output or chat alone cannot carry a handoff. Check attribution, logs and shared artifacts for unintended disclosure. Routine edits need only relevant updates. Use the [documentation review](CONTRIBUTING.md#documentation-review) at milestones.

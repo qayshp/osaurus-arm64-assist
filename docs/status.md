@@ -11,15 +11,19 @@ Start from the current upstream `main` for new work. Preserve any existing work 
 ```sh
 git status --short --branch
 git branch -vv
-git remote -v
+git remote
+git worktree list
+git stash list
 git log -1 --oneline
 ```
 
 Check which remote is [upstream](https://github.com/qayshp/osaurus-arm64-assist). For a clone where it is `origin`, refresh the comparison without changing checked-out files.
 
 ```sh
-git fetch origin --tags
+git ls-remote --heads origin
+git fetch origin --tags "+refs/heads/*:refs/remotes/origin/*"
 git log --oneline --left-right HEAD...origin/main
+git branch --no-merged origin/main
 git branch -r --no-merged origin/main
 ```
 
@@ -28,11 +32,19 @@ Check [open PRs](https://github.com/qayshp/osaurus-arm64-assist/pulls), [issues]
 | Channel at review | What was verified |
 |---|---|
 | Public installer | [v0.1.9-alpha.1](https://github.com/qayshp/osaurus-arm64-assist/releases/tag/v0.1.9-alpha.1) at `4b6df7d`, Dec 15. ARM64 executable and checksum listed. Adds the installed version row above the update controls. |
-| Candidate source | `d8a9e73` (0.1.10). [Tray, settings, signing and acceptance changes](../CHANGELOG.md#0110). For later revisions check the linked Actions runs above. Publication and physical acceptance are separate. |
-| Reference laptop before candidate testing | [Build 121](https://github.com/qayshp/osaurus-arm64-assist/actions/runs/50267507597) at `2a973ba`, helper 0.1.9 and Store Osaurus 1.0.8.0. The installed manifest and package versions were read locally. This establishes neither the running version nor physical inference. |
+| Candidate source and CI | [PR #26](https://github.com/qayshp/osaurus-arm64-assist/pull/26) merged as `8559c2f` (0.1.10). [Build 124](https://github.com/qayshp/osaurus-arm64-assist/actions/runs/51906854132) passed all seven jobs Dec 26 UTC, including ARM64 packaging. [Artifact verification](https://github.com/qayshp/osaurus-arm64-assist/issues/22#issuecomment-8086232290) and [candidate changes](../CHANGELOG.md#0110). Physical acceptance is pending. |
+| Reference laptop, Dec 29, 2026 host date | Store Osaurus 1.0.8.0 and installed helper 0.1.10, preview 124 at `8559c2f`. This supersedes the earlier [build 121](https://github.com/qayshp/osaurus-arm64-assist/actions/runs/50267507597) observation at `2a973ba` (0.1.9). Osaurus and the watcher were stopped at inspection. |
 | Release build | [Build 113](https://github.com/qayshp/osaurus-arm64-assist/actions/runs/49495517257) at `4b6df7d`, Dec 15. Python 3.11/3.12 on Ubuntu and Windows, PowerShell 5.1 and 7, and the ARM64 installer passed. The installer and checksum are published. The updater selects 0.1.9 from 0.1.8. |
 
-Start from `main`. The original work from [closed PR #6](https://github.com/qayshp/osaurus-arm64-assist/pull/6) is [archived at f716c81](https://github.com/qayshp/osaurus-arm64-assist/tree/archive/freebuff-prompt-cache-f716c81). The implementation was split across merged [#8](https://github.com/qayshp/osaurus-arm64-assist/pull/8) and [#11](https://github.com/qayshp/osaurus-arm64-assist/pull/11). [Provider naming #1](https://github.com/qayshp/osaurus-arm64-assist/issues/1) and [preview updates #4](https://github.com/qayshp/osaurus-arm64-assist/issues/4) are closed.
+At the Dec 29 review, upstream `main` contained the entire local and remote `maintenance/0.1.10` branch (`0d98401`). No PR was open. The [archive tag](https://github.com/qayshp/osaurus-arm64-assist/tree/archive/freebuff-prompt-cache-f716c81) retains two commits (`815b0c9`, `f716c81`) from [closed PR #6](https://github.com/qayshp/osaurus-arm64-assist/pull/6) outside the main ancestry. Use merged [#8](https://github.com/qayshp/osaurus-arm64-assist/pull/8) and [#11](https://github.com/qayshp/osaurus-arm64-assist/pull/11) for the implementation. Reapplying the archived patches would revisit superseded work.
+
+### Installed preview and startup
+
+The reference installation's preview manifest, package metadata and both copies of all 26 Python sources matched build 124 after newline normalization. All 17 native file hashes matched [GenieX 0.11.0](../runtime.lock.json). The private setup log, modified Dec 26, recorded an upgrade from 0.1.9, watcher startup and setup completion. This does not verify chat preservation or a live 0.1.10 handoff.
+
+Automatic management and the per-user Startup shortcut were present. The [watcher](automatic-lifecycle.md) follows Osaurus and loads a worker on demand. Experimental profiles were visible. Model discovery and idle time used Osaurus defaults, with a 512 MiB memory floor, no queue wait and prompt caching off. Other machines can differ.
+
+This installation follows [main previews](releases.md#preview-updates-from-main). While running, the watcher checks at startup and about every two minutes and can install a passing build when idle. The private supervisor log also contained failed preview checks including HTTP 403. The log was last modified Dec 27. Individual entries lack dates, so their ordering relative to setup and the present health of polling remain uncertain. Check the installed manifest, [watcher status](automatic-lifecycle.md#status-and-troubleshooting) and local logs before diagnosing updates. A manual update check can install a newer preview.
 
 ## How to interpret a request
 
@@ -56,6 +68,7 @@ Ornith Q4 and Q2 use a different experimental split with CPU experts. Keep it se
 - **Windows tray menu test, Dec 15, `e269d34`.** [Build 118](https://github.com/qayshp/osaurus-arm64-assist/actions/runs/49503584109) passed all seven jobs. On `windows-latest` with Python 3.11 and 3.12, `TrayWin32MenuTests.test_real_popup_menu_shows_disabled_version_row_above_update_controls` passed (`ok`). Each job log shows 404 tests and `OK`. The test calls the real Win32 popup menu functions. It checks that the disabled `Version 0.1.9` row is above the enabled **Check for updates** item. The visual check on Windows 11 ARM64 is still outstanding.
 
 - **Candidate source checks, Dec 25, 2026, `d8a9e73`.** Windows ARM64, CPython 3.12.10. Of 418 tests, 417 passed and the directory symlink test skipped for permissions. Compilation, evidence validation (53 files and 127 timing rows), both PowerShell guard suites and simulated signing checks passed. The 14-case 8K replay uses historical answers and simulated admission counters. No live signing, install or device inference was performed.
+- **Handoff review, Dec 29 host date, evidence through `ef0d667`.** Same implementation as `8559c2f`. On Windows ARM64, Python 3.12.10 in a fresh environment compiled successfully. Of 418 tests, 417 passed and one directory symlink test skipped for permissions. The eight offline acceptance tests passed separately. The 4K context dry run generated workloads and executed zero requests. Validation covered 58 manifest files and 127 timing rows. An independent reader checked navigation, manifest coverage and [standalone results](../evidence/README.md#standalone-windows-records). The review clarified tray availability and routed authentication. PowerShell guard suites, setup, signing and live inference were not rerun.
 
 ## Where to continue
 
@@ -63,7 +76,7 @@ The [0.1.10 hardware check](https://github.com/qayshp/osaurus-arm64-assist/issue
 
 **Without a device** — Run the [source checks](../CONTRIBUTING.md#source-checks). To replay the acceptance fixtures alone, run `python -m unittest discover -s tests -p 'test_hardware_acceptance.py' -v`. Keep host-dependent inputs explicit.
 
-**With an authorized Snapdragon tester** — Use the [hardware checklist](hardware-checklist.md) and synthetic inputs. Record exact revisions, model hash and actual route. Follow the [8K and legacy 2K procedure](osaurus-1.0.4-compatibility.md#repeat-the-route-check). Use the separate [long-context workload](long-context.md#reproduce-the-workload) for capacity testing. Outstanding checks from #14 include the following.
+**With an authorized Snapdragon tester** — Use the [hardware checklist](hardware-checklist.md) and synthetic inputs. Record exact revisions, model hash and actual route. Follow the [8K and legacy 2K procedure](osaurus-1.0.4-compatibility.md#repeat-the-route-check). Use the separate [long-context workload](long-context.md#reproduce-the-workload) for capacity testing. Use [#22](https://github.com/qayshp/osaurus-arm64-assist/issues/22) for candidate checks and [#23](https://github.com/qayshp/osaurus-arm64-assist/issues/23) for later cache and queue measurements.
 
 - Observe the tray during load, a busy request and unload. Verify a competing request waits only within the configured limit or receives 429, and a busy unload preserves the worker. Check the current model clears after unload while Last reply remains historical.
 - [Check prefix reuse](model-sharing.md#check-prompt-prefix-reuse-on-the-laptop) with the switch off and on. Compare answers and reused tokens on a shared prefix and changed input. Keep the default off pending correctness and memory evidence.
@@ -71,4 +84,4 @@ The [0.1.10 hardware check](https://github.com/qayshp/osaurus-arm64-assist/issue
 
 **With release authority** — Check the tray artwork, version and build on the candidate. Preserve chats, model IDs and unrelated providers through isolated upgrade and removal tests. Real signing still needs an authorized certificate holder. Follow the [release procedure](releases.md#build-a-draft-release) and [updater decision](updater-decision.md).
 
-**Exploration only** — [Native Osaurus integration](native-integration-proposal.md) needs an upstream contribution path. [Discussion drafts](upstream.md) are unsent. [InferSSD](osaurus-1.0.4-compatibility.md#inferssd-015-follow-up) and [BigMoeOnEdge](https://github.com/Helldez/BigMoeOnEdge/issues/852) were separate SSD expert-streaming experiments. The latter's [earlier memory-limited runs](https://github.com/Helldez/BigMoeOnEdge/issues/697) explain why cache and starting RAM matter. Neither engine ships in this helper. Their workloads do not establish a speedup over Hybrid.
+**Exploration only** — [Native Osaurus integration](native-integration-proposal.md) needs an upstream contribution path. [Discussion drafts](upstream.md) are unsent. The [standalone engine trials](standalone-experiments.md) and [archived test sources](../experiments/README.md) preserve past approaches without adding a runtime dependency.

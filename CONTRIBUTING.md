@@ -15,6 +15,7 @@ Start in [src/osaurus_arm64_assist](src/osaurus_arm64_assist/) and the matching 
 | How are tokens, tools and handoff handled? | `protocol.py`, `worker.py`, `engine.py`, `native.py` | [Context limits](docs/long-context.md) and [measurement definitions](docs/methodology.md) |
 | Who owns a running process? | `supervisor.py`, `tray.py`, `windows_process.py`, `idle_policy.py`, [scripts](scripts/) | [Lifecycle](docs/automatic-lifecycle.md) and [idle policy](docs/idle-policy.md) |
 | What gets built or installed? | `compat.py`, `cli.py`, `updates.py`, `preview.py`, [packaging](packaging/), [workflows](.github/workflows/) | [Hardware checklist](docs/hardware-checklist.md) and [release procedure](docs/releases.md) |
+| Has this experiment already been tried? | [Research and retired drivers](experiments/README.md), [original investigation](docs/experiment-history.md), [standalone engines](docs/standalone-experiments.md) | [Evidence index](evidence/README.md) |
 
 ## Before changing behavior
 
@@ -84,7 +85,12 @@ When adding a receipt, index it in [evidence/README.md](evidence/README.md). Upd
 
 Include changes to behavior, rationale, reproduction steps and verification limits in the same PR as the work. Update the relevant guide in place. Keep [status](docs/status.md) short and link significant changes to dated results, source commits and any remaining decision or next check. Track active work on GitHub. Keep proposals and historical results labeled.
 
-At milestones, compare the checkout, open changes, release assets and installed build separately. Follow the README from a fresh checkout, check links and example arguments, run the source checks, and have a new reader locate the next task without private context. Record what ran, what was only inspected and what still needs hardware. Routine changes need only the affected parts of this review.
+Use this short review at a handoff or milestone. Routine changes need only the affected steps.
+
+1. [Refresh the comparison](docs/status.md#establish-your-starting-point). Check worktrees, stashes, ignored source under build outputs and known experiment directories as well as branches, tags, issues and PRs. Preserve existing edits and historical refs. Record the reusable result or procedure. Leave private inputs, vendor checkouts, caches and executables outside Git.
+2. Separate checkout, passing workflow, published assets and actual installation. Record the installed manifest, app and runtime versions, relevant overrides, active process evidence, startup and update triggers, last success and outstanding failures. If access is missing, link the authorized verification steps. A file on disk cannot establish which engine ran.
+3. Review intended public attribution, author and committer email, staged files, CI output, installer contents, uploaded diagnostics and external service requests. The watcher checks GitHub for updates. Treat local logs as private. Report suspected exposure privately without copying the value. Obtain approval before changing access or rewriting history.
+4. Follow the README in a fresh context. Check links, paths and arguments, run the [source checks](#source-checks) and record what ran, what was inspected and what still needs hardware. Have an independent reader identify the next task, its success criteria and approval boundaries using the repository alone. Fix gaps before handoff.
 
 ## Native Osaurus support
 
