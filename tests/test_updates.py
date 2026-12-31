@@ -209,6 +209,7 @@ class HttpErrorTests(unittest.TestCase):
             (invalid, b'{"message": ["secondary rate limit"]}'),
             (invalid, b'{"other": "secondary rate limit"}'),
             ({}, b'{"message": "No secondary rate limit was exceeded."}'),
+            ({}, b'{"message": "Secondary rate limit was not exceeded."}'),
             ({"Content-Encoding": "gzip"}, b'{"message": "Secondary rate limit exceeded."}'),
             ({"Content-Length": "100"}, b'{"message": "Secondary rate limit exceeded."}'),
         ):
@@ -234,6 +235,11 @@ class HttpErrorTests(unittest.TestCase):
         message = self.fetch_error(403, {"Retry-After": "30"})
         self.assertIn("forbidden, cause unknown", message)
         self.assertIn("retry_after=30s", message)
+
+    def test_explicit_secondary_limit_is_not_hidden_by_remaining_quota_header(self):
+        message = self.fetch_error(429, {"X-RateLimit-Remaining": "0"},
+                                   b'{"message": "Secondary rate limit exceeded."}')
+        self.assertIn("secondary rate limit", message)
 
 
 class TransportTests(unittest.TestCase):

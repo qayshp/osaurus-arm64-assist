@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import uuid
 import zipfile
 
@@ -116,3 +116,24 @@ class PreviewTests(unittest.TestCase):
             controller.step(2, None)
         self.assertIn("channel=preview operation=checking result=check_failed OSError", output.getvalue())
         self.assertNotRegex(output.getvalue(), "private|https|build=|target=")
+
+    def test_different_target_after_manual_setup_still_logs_staging(self):
+        controller = preview.PreviewController(self.root, self.owner, "0.1.7")
+        targets = [self.run, preview.Run(53, 457, "b" * 40)]
+        with patch.object(preview, "_newest_run", side_effect=targets), \
+                patch.object(preview, "stage_newer") as stage, \
+                patch.object(preview.threading, "Thread") as thread, \
+                patch("sys.stdout", new_callable=io.StringIO) as output:
+            for now, run in zip((0, 120), targets):
+                folder = self.root / str(run.number)
+                folder.mkdir()
+                stage.return_value = preview.StagedPreview(run, folder / "fixture.exe", "0" * 64)
+                controller.step(now, None)
+                thread.call_args.kwargs["target"]()
+                controller.step(now + 2, None)
+                controller._installer = Mock()
+                controller._installer.poll.return_value = 76
+                controller.step(now + 4, None)
+                self.assertEqual(controller.state, "preview_manual")
+        for run in targets:
+            self.assertIn(f"operation=staging result=preview_waiting target={run.number}", output.getvalue())

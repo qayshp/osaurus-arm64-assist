@@ -537,6 +537,7 @@ def watch(config_path):
                               "last_error": "server_stop_pending"}
                 else:
                     if updater:
+                        operation = "configuration"
                         try:
                             configured_preview = preview.enabled(root, installation_id)
                             if indicator.take_preview_toggle() is True:
@@ -547,9 +548,11 @@ def watch(config_path):
                                            if configured_preview else UpdateController(root, build_number))
                                 preview_enabled = configured_preview
                                 indicator.update_preview(preview_enabled)
+                            operation = "watch"
                             updater.step(time.monotonic(), indicator.take_update_request())
                         except (OSError, updates.UpdateError) as error:
-                            updates.log_update("preview", "configuration", "failed", build=build_number, error=error)
+                            channel = "preview" if operation == "configuration" or preview_enabled else "release"
+                            updates.log_update(channel, operation, "failed", build=build_number, error=error)
                         indicator.update_release(updater.state, updater.version)
                     if indicator and indicator.take_toggle_request():
                         try:
@@ -589,7 +592,7 @@ def watch(config_path):
             if updater:
                 update.update(update_status=updater.state, update_version=updater.version,
                               update_channel="preview" if preview_enabled else "release",
-                              preview_run_number=preview_build.number if preview_build else None,
+                              preview_run_number=build_number,
                               preview_commit=preview_build.commit if preview_build else None)
             if update != previous:
                 configuration.atomic_json(state_path, {**record, **update})

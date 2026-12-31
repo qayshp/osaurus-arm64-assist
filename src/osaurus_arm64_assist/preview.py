@@ -329,7 +329,7 @@ class PreviewController:
             self.version = str(self._staged.run.number) if self._staged else None
             self.state = "preview_waiting" if self._staged else ("check_failed" if error else "current")
             # Record startup and recovery without repeating "current" every two minutes.
-            if error or self.state != self._last_check:
+            if self.state != "current" or self._last_check != "current":
                 updates.log_update("preview", "staging" if target else "checking", self.state,
                                    build=self.build, target=target, error=error)
             self._last_check = self.state

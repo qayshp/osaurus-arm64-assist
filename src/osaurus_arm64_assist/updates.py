@@ -75,7 +75,8 @@ def _secondary_limit(response, limit):
         return False
     message = data.get("message") if isinstance(data, dict) else None
     return isinstance(message, str) and bool(re.match(
-        r"(?:you (?:have )?(?:exceeded|triggered) (?:a |the )?)?secondary rate limit\b",
+        r"(?:you (?:have )?(?:exceeded|triggered) (?:a |the )?secondary rate limit\b"
+        r"|secondary rate limit (?:was |has been )?exceeded\b)",
         message.strip(), re.IGNORECASE,
     ))
 
