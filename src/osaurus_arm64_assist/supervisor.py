@@ -376,8 +376,9 @@ class UpdateController:
 
     CHECK_INTERVAL = 24 * 60 * 60
 
-    def __init__(self, root):
+    def __init__(self, root, build=None):
         self.root = Path(root)
+        self.build = build
         self.state = "idle"
         self.release = None
         self._next_check = float("-inf")
@@ -408,12 +409,12 @@ class UpdateController:
             try:
                 self._results.put((action(), None))
             except Exception as error:
-                self._results.put((None, type(error).__name__))
+                self._results.put((None, error))
 
         try:
             threading.Thread(target=work, name="NPU Hybrid update", daemon=True).start()
         except RuntimeError as error:
-            self._results.put((None, type(error).__name__))
+            self._results.put((None, error))
 
     def _finish_work(self):
         try:
@@ -422,13 +423,14 @@ class UpdateController:
             return
         self._pending = False
         if error:
-            print(f"Helper update {self.state} failed ({error})")
+            updates.log_update("release", self.state, "failed", build=self.build, error=error)
             if self.state == "checking":
                 self.release = None
             self.state = {"checking": "check_failed", "downloading": "download_failed",
                           "launching": "launch_failed"}[self.state]
         elif self.state == "checking":
             self._set_release(result)
+            updates.log_update("release", "checking", self.state, build=self.build)
         elif self.state == "downloading":
             release, installer = result
             self._set_release(release)
@@ -493,7 +495,8 @@ def watch(config_path):
         preview_build = preview.installed(root)
     except (OSError, updates.UpdateError) as error:
         preview_build = None
-        print(f"Preview build status unavailable: {error}")
+        updates.log_update("preview", "manifest", "failed", error=error)
+    build_number = preview_build.number if preview_build else None
     quit_requested = quit_completed = False
     try:
         configuration.atomic_json(state_path, {**record, "status": "starting", "app_state": "unknown",
@@ -503,9 +506,8 @@ def watch(config_path):
         controller = ServerController(root, installation_id)
         try:
             from .tray import TrayIndicator
-            indicator = TrayIndicator(icon_id=installation_id,
-                                      build_number=preview_build.number if preview_build else None)
-            updater = UpdateController(root)
+            indicator = TrayIndicator(icon_id=installation_id, build_number=build_number)
+            updater = UpdateController(root, build_number)
         except (OSError, RuntimeError) as error:
             print(f"Tray unavailable ({type(error).__name__})")
         advanced = show_experimental_models(config_path)
@@ -542,12 +544,12 @@ def watch(config_path):
                                 configured_preview = preview.configure(config_path, action)["update_channel"] == "preview"
                             if preview_enabled != configured_preview:
                                 updater = (preview.PreviewController(root, installation_id, __version__)
-                                           if configured_preview else UpdateController(root))
+                                           if configured_preview else UpdateController(root, build_number))
                                 preview_enabled = configured_preview
                                 indicator.update_preview(preview_enabled)
                             updater.step(time.monotonic(), indicator.take_update_request())
                         except (OSError, updates.UpdateError) as error:
-                            print(f"Preview setting or update unavailable: {error}")
+                            updates.log_update("preview", "configuration", "failed", build=build_number, error=error)
                         indicator.update_release(updater.state, updater.version)
                     if indicator and indicator.take_toggle_request():
                         try:

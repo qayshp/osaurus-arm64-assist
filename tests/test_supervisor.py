@@ -1,5 +1,6 @@
 """Automatic lifecycle decisions with fake apps/controllers and local fixtures."""
 import copy
+import io
 import json
 import os
 from pathlib import Path
@@ -498,6 +499,27 @@ class UpdateControllerTests(unittest.TestCase):
         self.controller.step(0, None)
         self.finish_worker(1)
         self.assertEqual((self.controller.state, self.controller.version), ("available", "0.1.7"))
+
+    def test_release_check_logs_http_diagnostic_with_installed_build_in_utc(self):
+        self.controller = supervisor.UpdateController(self.root, build=51)
+        self.check.side_effect = supervisor.updates.UpdateError("GitHub HTTP 403 (forbidden, cause unknown)")
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.controller.step(0, None)
+            self.finish_worker(1)
+        self.assertEqual(self.controller.state, "check_failed")
+        self.assertRegex(output.getvalue(),
+                         r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ updater channel=release "
+                         r"operation=checking result=failed build=51 GitHub HTTP 403 \(forbidden, cause unknown\)\n$")
+
+    def test_release_download_without_build_omits_os_error_details(self):
+        self.download.side_effect = OSError("private path\nhttps://example.invalid/?sig=private")
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.offer_update()
+            self.controller.step(2, ("install", "0.1.7"))
+            self.finish_worker(3)
+        self.assertEqual(self.controller.state, "download_failed")
+        self.assertIn("channel=release operation=downloading result=failed OSError", output.getvalue())
+        self.assertNotRegex(output.getvalue(), "private|https|build=")
 
     def test_background_check_is_nonblocking_and_runs_at_most_daily(self):
         self.controller.step(100, None)

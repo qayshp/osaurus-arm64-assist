@@ -44,6 +44,20 @@ def _utc(value):
     return value.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def log_update(channel, operation, outcome, *, build=None, target=None, error=None):
+    """Write one watcher event. Only UpdateError carries a local, safe diagnostic."""
+    fields = [_utc(datetime.now(timezone.utc)), "updater", f"channel={channel}",
+              f"operation={operation}", f"result={outcome}"]
+    if build is not None:
+        fields.append(f"build={build}")
+    if target is not None:
+        fields.append(f"target={target}")
+    if error is not None:
+        # Standard library exceptions may contain local paths, credentials or URLs.
+        fields.append(str(error) if type(error) is UpdateError else type(error).__name__)
+    print(" ".join(fields))
+
+
 def _secondary_limit(response, limit):
     """Inspect only small GitHub API errors within the active transport deadline."""
     cap = min(limit, _MAX_ERROR_BODY)

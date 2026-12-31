@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -77,7 +78,41 @@ class PreviewTests(unittest.TestCase):
 
     def test_older_or_already_installed_commit_does_not_download(self):
         for current in (preview.Run(53, 457, "b" * 40), preview.Run(50, 454, self.run.commit)):
-            with patch.object(preview, "_newest_run", return_value=self.run):
-                with patch.object(preview, "_artifact") as download:
-                    self.assertIsNone(preview.stage_newer(self.root, "0.1.7", current, None))
-                    download.assert_not_called()
+            with patch.object(preview, "_artifact") as download:
+                self.assertIsNone(preview.stage_newer(self.root, "0.1.7", current, None, self.run))
+                download.assert_not_called()
+
+    def test_preview_reports_target_on_staging_failure_and_only_logs_current_on_change(self):
+        installed = preview.Run(51, 455, "b" * 40)
+        with patch.object(preview, "installed", return_value=installed):
+            controller = preview.PreviewController(self.root, self.owner, "0.1.7")
+        failure = updates.UpdateError("GitHub HTTP 429 (secondary rate limit) retry_after=30s")
+        with patch.object(preview, "_newest_run", side_effect=[installed, installed, self.run, installed]), \
+                patch.object(preview, "_artifact", side_effect=failure), \
+                patch.object(preview.threading, "Thread") as thread, \
+                patch("sys.stdout", new_callable=io.StringIO) as output:
+            for now, expected in ((0, "current"), (120, "current"), (240, "check_failed"), (360, "current")):
+                controller.step(now, None)
+                self.assertEqual(controller.state, "checking")
+                thread.call_args.kwargs["target"]()
+                controller.step(now + 2, None)
+                self.assertEqual(controller.state, expected)
+        lines = output.getvalue().splitlines()
+        self.assertEqual(len(lines), 3)
+        for line in lines:
+            self.assertRegex(line, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ updater channel=preview ")
+        self.assertIn("operation=checking result=current build=51", lines[0])
+        self.assertIn("operation=staging result=check_failed build=51 target=52", lines[1])
+        self.assertIn("GitHub HTTP 429 (secondary rate limit) retry_after=30s", lines[1])
+        self.assertIn("operation=checking result=current build=51", lines[2])
+
+    def test_preview_check_omits_private_exception_text_and_unknown_build(self):
+        controller = preview.PreviewController(self.root, self.owner, "0.1.7")
+        with patch.object(preview, "_newest_run", side_effect=OSError("private\nhttps://example.invalid/")), \
+                patch.object(preview.threading, "Thread") as thread, \
+                patch("sys.stdout", new_callable=io.StringIO) as output:
+            controller.step(0, None)
+            thread.call_args.kwargs["target"]()
+            controller.step(2, None)
+        self.assertIn("channel=preview operation=checking result=check_failed OSError", output.getvalue())
+        self.assertNotRegex(output.getvalue(), "private|https|build=|target=")

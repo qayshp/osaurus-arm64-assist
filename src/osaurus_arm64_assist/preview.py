@@ -247,8 +247,7 @@ def _verify(path, expected):
             raise updates.UpdateError("The preview installer failed its SHA-256 check.")
 
 
-def stage_newer(root, version, current, failed):
-    run = _newest_run()
+def stage_newer(root, version, current, failed, run):
     if not run or (current and (run.number <= current.number or run.commit == current.commit)):
         return None
     if run == failed:
@@ -299,6 +298,8 @@ class PreviewController:
     def __init__(self, root, owner, version):
         self.root, self.owner, self.package_version = root, owner, version
         self.installed = installed(root)
+        self.build = self.installed.number if self.installed else None
+        self._last_check = None
         self.state, self.version = "idle", None
         self._next_check = self._next_launch = float("-inf")
         self._results, self._download_pending = SimpleQueue(), False
@@ -316,18 +317,22 @@ class PreviewController:
                 self.state, self._next_launch = "preview_waiting", now + self.retry_idle_seconds
             else:
                 self.state = "preview_manual" if code == 76 else ("preview_install_failed" if code else "setup_opened")
+                updates.log_update("preview", "setup", self.state, build=self.build, target=self._staged.run.number)
                 self._discard()
             return
         if self._download_pending:
             try:
-                self._staged, error = self._results.get_nowait()
+                self._staged, error, target = self._results.get_nowait()
             except Empty:
                 return
             self._download_pending = False
             self.version = str(self._staged.run.number) if self._staged else None
             self.state = "preview_waiting" if self._staged else ("check_failed" if error else "current")
-            if error:
-                print(f"Preview check failed: {error}")
+            # Record startup and recovery without repeating "current" every two minutes.
+            if error or self.state != self._last_check:
+                updates.log_update("preview", "staging" if target else "checking", self.state,
+                                   build=self.build, target=target, error=error)
+            self._last_check = self.state
             return
         if self._staged is not None and now >= self._next_launch:
             self._launch()
@@ -338,12 +343,13 @@ class PreviewController:
             self._download_pending, self.state = True, "checking"
 
             def download():
+                run = None
                 try:
-                    self._results.put((stage_newer(self.root, self.package_version, self.installed, failed), None))
-                except updates.UpdateError as error:
-                    self._results.put((None, str(error)))
-                except (OSError, RuntimeError, ValueError):
-                    self._results.put((None, "Could not prepare this preview."))
+                    run = _newest_run()
+                    stage = stage_newer(self.root, self.package_version, self.installed, failed, run)
+                    self._results.put((stage, None, stage.run.number if stage else None))
+                except (updates.UpdateError, OSError, RuntimeError, ValueError) as error:
+                    self._results.put((None, error, run.number if run else None))
 
             threading.Thread(target=download, daemon=True, name="NPU Hybrid preview").start()
 
@@ -369,6 +375,8 @@ class PreviewController:
                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW,
                 )
             self.state = "launching"
-        except (OSError, updates.UpdateError):
+        except (OSError, updates.UpdateError) as error:
             self.state = "preview_install_failed"
+            updates.log_update("preview", "launching", "failed", build=self.build,
+                               target=stage.run.number, error=error)
             self._discard()
