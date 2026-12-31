@@ -147,6 +147,101 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(list(external.iterdir()), [])
 
 
+class HttpErrorTests(unittest.TestCase):
+    def fetch_error(self, status, headers=None, body=b"", *, limit=updates._MAX_METADATA):
+        # Exercise the real HTTP parser without opening a socket.
+        head = f"HTTP/1.1 {status} private-reason\r\nContent-Type: application/json\r\n"
+        for name, value in (headers or {}).items():
+            head += f"{name}: {value}\r\n"
+        head = (head + "\r\n").encode("ascii")
+        response = io.BytesIO(head + body)
+        output = io.BytesIO()
+        with patch.object(updates.http.client, "HTTPSConnection") as connect, patch.object(response, "close"):
+            connect.return_value.sock.makefile.return_value = response
+            with self.assertRaises(updates.UpdateError) as caught:
+                updates._fetch(updates._RELEASES_URL + "&sig=private-query", output,
+                               time.monotonic() + 2, limit)
+            self.assertLessEqual(response.tell() - len(head), limit + 1)
+        self.assertEqual(output.getvalue(), b"")
+        message = str(caught.exception)
+        self.assertIn(f"HTTP {status}", message)
+        self.assertNotIn("private-", message)
+        return message
+
+    def test_exhausted_quota_reports_utc_reset(self):
+        for status in (403, 429):
+            with self.subTest(status=status):
+                message = self.fetch_error(status, {
+                    "x-ratelimit-remaining": "0", "X-RateLimit-Reset": "1893456000",
+                })
+                self.assertIn("rate limit", message.lower())
+                self.assertNotIn("secondary", message.lower())
+                self.assertIn("reset=2030-01-01T00:00:00Z", message)
+
+    def test_secondary_limit_reports_retry_delay_without_echoing_response(self):
+        body = json.dumps({
+            "message": "You have exceeded a secondary rate limit. private-message",
+            "documentation_url": "https://example.invalid/?sig=private-body",
+        }).encode()
+        for status in (403, 429):
+            with self.subTest(status=status):
+                message = self.fetch_error(status, {
+                    "X-RateLimit-Remaining": "8", "retry-after": "30",
+                    "Set-Cookie": "session=private-cookie", "Location": "https://example.invalid/?sig=private-url",
+                }, body)
+                self.assertIn("secondary", message.lower())
+                self.assertIn("rate limit", message.lower())
+                self.assertIn("retry_after=30s", message)
+
+    def test_429_alone_does_not_identify_which_limit(self):
+        message = self.fetch_error(429).lower()
+        self.assertIn("too many requests", message)
+        self.assertNotIn("primary", message)
+        self.assertNotIn("secondary", message)
+
+    def test_bare_or_malformed_403_does_not_guess_a_cause(self):
+        invalid = {"X-RateLimit-Remaining": "0 private-header",
+                   "Retry-After": "30 private-delay", "X-RateLimit-Reset": "9" * 100}
+        for headers, body in (
+            ({}, b""),
+            (invalid, b"\xffprivate-body"),
+            (invalid, b'{"message": "secondary rate limit"'),
+            (invalid, b'{"message": ["secondary rate limit"]}'),
+            (invalid, b'{"other": "secondary rate limit"}'),
+            ({}, b'{"message": "No secondary rate limit was exceeded."}'),
+            ({}, b'{"message": "Secondary rate limit was not exceeded."}'),
+            ({"Content-Encoding": "gzip"}, b'{"message": "Secondary rate limit exceeded."}'),
+            ({"Content-Length": "100"}, b'{"message": "Secondary rate limit exceeded."}'),
+        ):
+            with self.subTest(body=body):
+                message = self.fetch_error(403, headers, body).lower()
+                self.assertIn("forbidden", message)
+                self.assertIn("unknown", message)
+                self.assertNotRegex(message, r"rate limit|sign.in|auth|retry_after=|reset=")
+
+    def test_error_body_respects_the_request_limit_even_without_content_length(self):
+        body = b" " * 1024 + b'{"message": "You have exceeded a secondary rate limit."}'
+        message = self.fetch_error(403, body=body, limit=128)
+        self.assertIn("unknown", message.lower())
+        self.assertNotIn("secondary", message.lower())
+
+    def test_github_error_inspection_is_smaller_than_the_metadata_budget(self):
+        body = b'{"message":"Secondary rate limit exceeded.","padding":"' + b"x" * 4096 + b'"}'
+        for headers in ({}, {"Content-Length": str(len(body))}):
+            with self.subTest(headers=headers):
+                self.assertIn("unknown", self.fetch_error(403, headers, body))
+
+    def test_retry_hint_alone_does_not_explain_forbidden(self):
+        message = self.fetch_error(403, {"Retry-After": "30"})
+        self.assertIn("forbidden, cause unknown", message)
+        self.assertIn("retry_after=30s", message)
+
+    def test_explicit_secondary_limit_is_not_hidden_by_remaining_quota_header(self):
+        message = self.fetch_error(429, {"X-RateLimit-Remaining": "0"},
+                                   b'{"message": "Secondary rate limit exceeded."}')
+        self.assertIn("secondary rate limit", message)
+
+
 class TransportTests(unittest.TestCase):
     def serve(self, send):
         class Handler(BaseHTTPRequestHandler):

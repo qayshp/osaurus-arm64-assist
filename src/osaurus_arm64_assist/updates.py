@@ -1,6 +1,7 @@
 """Read and verify installer updates from the companion's public GitHub releases."""
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import hashlib
 import http.client
 import io
@@ -30,12 +31,77 @@ _DIGEST = re.compile(r"[0-9a-f]{64}")
 _MAX_METADATA = 2 * 1024 * 1024
 _MAX_INSTALLER = 64 * 1024 * 1024
 _MAX_CHECKSUM = 1024
+_MAX_ERROR_BODY = 4096
 _CHECK_SECONDS = 12
 _DOWNLOAD_SECONDS = 120
 
 
 class UpdateError(Exception):
-    """The release check or verified installer download could not complete."""
+    """Updater failure with a local diagnostic. Never include external text."""
+
+
+def _utc(value):
+    return value.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def log_update(channel, operation, outcome, *, build=None, target=None, error=None):
+    """Write one watcher event. Only UpdateError carries a local, safe diagnostic."""
+    fields = [_utc(datetime.now(timezone.utc)), "updater", f"channel={channel}",
+              f"operation={operation}", f"result={outcome}"]
+    if build is not None:
+        fields.append(f"build={build}")
+    if target is not None:
+        fields.append(f"target={target}")
+    if error is not None:
+        # Standard library exceptions may contain local paths, credentials or URLs.
+        fields.append(str(error) if type(error) is UpdateError else type(error).__name__)
+    print(" ".join(fields))
+
+
+def _secondary_limit(response, limit):
+    """Inspect only small GitHub API errors within the active transport deadline."""
+    cap = min(limit, _MAX_ERROR_BODY)
+    length = response.getheader("Content-Length")
+    if response.getheader("Content-Encoding", "identity").strip().lower() != "identity":
+        return False
+    if length is not None and (not re.fullmatch(r"[0-9]{1,12}", length) or int(length) > cap):
+        return False
+    try:
+        body = response.read(cap)
+        if (length is None and len(body) == cap) or (length is not None and len(body) != int(length)):
+            return False  # A partial body cannot establish the reason.
+        data = json.loads(body.decode("utf-8"))
+    except (OSError, http.client.HTTPException, ValueError, RecursionError):
+        return False
+    message = data.get("message") if isinstance(data, dict) else None
+    return isinstance(message, str) and bool(re.match(
+        r"(?:you (?:have )?(?:exceeded|triggered) (?:a |the )?secondary rate limit\b"
+        r"|secondary rate limit (?:was |has been )?exceeded\b)",
+        message.strip(), re.IGNORECASE,
+    ))
+
+
+def _http_error(response, limit, *, asset):
+    status = response.status
+    if status not in (403, 429) or asset:
+        return UpdateError(f"GitHub returned HTTP {status} for the update.")
+
+    # https://docs.github.com/rest/using-the-rest-api/rate-limits-for-the-rest-api
+    # Never forward GitHub's reason phrase, body, URL or raw header values.
+    if _secondary_limit(response, limit):
+        reason = "secondary rate limit"
+    elif response.getheader("X-RateLimit-Remaining") == "0":
+        reason = "primary rate limit exhausted"
+    else:
+        reason = "forbidden, cause unknown" if status == 403 else "too many requests"
+    details = [f"GitHub HTTP {status} ({reason})"]
+    delay = response.getheader("Retry-After", "")
+    if re.fullmatch(r"[0-9]{1,10}", delay):
+        details.append(f"retry_after={int(delay)}s")
+    reset = response.getheader("X-RateLimit-Reset", "")
+    if re.fullmatch(r"[0-9]{1,10}", reset):
+        details.append(f"reset={_utc(datetime.fromtimestamp(int(reset), timezone.utc))}")
+    return UpdateError(" ".join(details))
 
 
 @dataclass(frozen=True)
@@ -185,7 +251,7 @@ def _fetch(url, output, deadline, limit, *, expected_size=None, asset=False):
                     host_set = _ASSET_HOSTS
                     continue
                 if response.status != 200:
-                    raise UpdateError(f"GitHub returned HTTP {response.status} for the update.")
+                    raise _http_error(response, limit, asset=asset)
                 length = response.getheader("Content-Length")
                 if length is not None:
                     if not re.fullmatch(r"[0-9]{1,12}", length):

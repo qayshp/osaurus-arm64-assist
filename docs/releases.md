@@ -63,6 +63,14 @@ On **preview-capable builds only**, use the same variables to check the channel 
 
 Replace `status` with `enable` or `disable` to change the channel. `update_channel` reports the preference for this installation. `preview_run_number` and `preview_commit` come from the installed `app\preview-build.json` manifest and can be present on either channel. They are null without a manifest. The [installed status script](automatic-lifecycle.md#status-and-troubleshooting) reports these fields only when it can verify the running watcher.
 
+## Read updater diagnostics
+
+On builds containing [#27](https://github.com/qayshp/osaurus-arm64-assist/issues/27), check `logs\supervisor.log` under the installation root. Each new updater entry records UTC time, update channel, operation and result. `build` identifies the installed preview when known. `target` identifies a preview being staged or installed. A release-only installation may have no build number. The watcher records its first successful check and recovery. Repeated `current` preview checks stay quiet.
+
+For GitHub API errors, `primary rate limit exhausted` means the remaining quota was zero. A secondary limit requires an explicit GitHub error message. A bare HTTP 403 leaves the cause unknown. HTTP 429 alone cannot identify which limit applied. `retry_after` is a delay in seconds and `reset` is a UTC quota reset time. Before manually retrying a rate-limited check, follow [GitHub's guidance](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit). The diagnostics do not change the polling schedule.
+
+The watcher reads at most 4 KiB of an API error body for classification. It omits response text, raw headers, download URLs and local exception messages. This applies to updater entries only. Keep logs private, including the separate installer output in `logs\preview-setup.log`. Share only the relevant reviewed entries.
+
 ## Build a draft release
 
 1. Increase the package version in both `pyproject.toml` and `src/osaurus_arm64_assist/__init__.py` and push to `main`. Packaging checks that these versions match. The updater compares the numeric package version, so changing only the alpha suffix on a tag does not offer an update. When the Python and PowerShell checks pass, GitHub Actions builds and verifies the installer for that commit.

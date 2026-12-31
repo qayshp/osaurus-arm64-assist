@@ -11,6 +11,7 @@ Release notes for Osaurus ARM64 Assist. The package version is in `pyproject.tom
 - Settings imports restore the prompt-cache preference. Older backups leave it unchanged. New installations still default to caching off and no queue wait.
 - The acceptance client supports synchronized 8K Raptor profiles and checks fresh per-request evidence through Osaurus. The 2K workflow remains available.
 - Optional installer signing uses the supplied certificate directly and checks the signer and timestamp. Community builds remain unsigned.
+- [Updater diagnostics](docs/releases.md#read-updater-diagnostics) include UTC time, channel, operation and known build numbers. GitHub rate limits are distinguished from unexplained HTTP 403 responses.
 
 ### Verification
 
